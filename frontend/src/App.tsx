@@ -87,6 +87,11 @@ export default function App() {
   const [rq, setRq] = useState('')
   const [rdemo, setRdemo] = useState(false)
   const [confirmD, setConfirmD] = useState<Any>(null)
+  const [ibnd, setIbnd] = useState<Any>(null)
+  const [jobSlug, setJob] = useState('')
+  const [pending, setPending] = useState('')
+  const [pilotNames, setPilotNames] = useState<string[]>([])
+  const istRef = useRef<Any>(null)
   const mapEl = useRef<HTMLDivElement>(null)
   const map2El = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
@@ -103,8 +108,10 @@ export default function App() {
     j('/api/layers').then(setCat).catch(() => {})
     j('/api/areas').then(d => setAreas(d.districts)).catch(() => {})
     j('/api/boundaries').then(setBnd).catch(() => {})
+    if (!region) fetch('/api/areas').then(r => r.json()).then(d => setPilotNames(d.districts.map((x: Any) => x.name))).catch(() => {})
     j('/api/tree_effect').then(setTe).catch(() => {})
   }, [region])
+  useEffect(() => { j('/api/istanbul/boundaries').then(setIbnd).catch(() => {}) }, [])
   useEffect(() => { setSum(null); j(`/api/summary?district=${encodeURIComponent(district)}&nb=${nbSel}`).then(setSum).catch(() => flash('Özet yüklenemedi')) }, [district, nbSel, region])
   useEffect(() => { j('/api/neighborhoods?year=' + year).then(setNb).catch(() => flash('Mahalleler yüklenemedi')) }, [year, scen, region])
 
@@ -120,7 +127,9 @@ export default function App() {
     const m = map.current!; const r = ref.current
     if (!r.district) {
       const f = m.queryRenderedFeatures(e.point, { layers: ['dist-fill'] })[0]
-      if (f) { setDistrict(f.properties!.name); setNbSel(0); m.fitBounds(bounds(f.geometry), { padding: pad(), duration: 800 }) }
+      if (f) { setDistrict(f.properties!.name); setNbSel(0); m.fitBounds(bounds(f.geometry), { padding: pad(), duration: 800 }); return }
+      const g = m.getLayer('ist-fill') ? m.queryRenderedFeatures(e.point, { layers: ['ist-fill'] })[0] : null
+      if (g) istRef.current?.({ ...g.properties, bbox: JSON.parse(g.properties!.bbox as string) })
       return
     }
     const f = m.queryRenderedFeatures(e.point, { layers: ['nb-fill'] })[0]
@@ -138,9 +147,9 @@ export default function App() {
     m.on('style.load', () => setMapReady(true))
     m.on('click', onMapClick)
     m.on('mousemove', (e) => {
-      const lay = ref.current.district ? 'nb-fill' : 'dist-fill'
-      if (!m.getLayer(lay)) return
-      const f = m.queryRenderedFeatures(e.point, { layers: [lay] })[0]
+      const lays = (ref.current.district ? ['nb-fill'] : ['dist-fill', 'ist-fill']).filter(l => m.getLayer(l))
+      if (!lays.length) return
+      const f = m.queryRenderedFeatures(e.point, { layers: lays })[0]
       m.getCanvas().style.cursor = f ? 'pointer' : ''
       setTip(f ? { x: e.point.x, y: e.point.y, p: f.properties, dist: !ref.current.district } : null)
     })
@@ -159,6 +168,11 @@ export default function App() {
     const nbd = { ...nb, features: nb.features.map((f: Any) => ({ ...f, properties: { ...f.properties, col: col(f.properties), series: undefined, forecast: undefined, attribution: undefined, sp: JSON.stringify(f.properties.series ?? {}), fc: JSON.stringify(f.properties.forecast ?? {}) } })) }
     const set = (id: string, data: Any) => { const s = m.getSource(id) as maplibregl.GeoJSONSource | undefined; if (s) s.setData(data); else m.addSource(id, { type: 'geojson', data }) }
     set('dist', dist); set('city', bnd.city); set('nb', nbd)
+    if (ibnd) { const names = new Set(bnd.districts.features.map((f: Any) => f.properties.name)); set('ist', { ...ibnd, features: ibnd.features.map((f: Any) => ({ ...f, properties: { ...f.properties, bbox: JSON.stringify(f.properties.bbox), cov: names.has(f.properties.name) ? 1 : 0 } })) })
+      if (!m.getLayer('ist-fill')) {
+        m.addLayer({ id: 'ist-fill', type: 'fill', source: 'ist', paint: { 'fill-color': '#7b8780', 'fill-opacity': ['case', ['==', ['get', 'cov'], 1], 0, 0.14] } }, m.getLayer('dist-fill') ? 'dist-fill' : undefined)
+        m.addLayer({ id: 'ist-line', type: 'line', source: 'ist', paint: { 'line-color': '#1f2937', 'line-width': 1.4, 'line-opacity': 0.55 } }, m.getLayer('dist-fill') ? 'dist-fill' : undefined)
+      } }
     if (!m.getLayer('dist-fill')) {
       m.addLayer({ id: 'dist-fill', type: 'fill', source: 'dist', paint: { 'fill-color': ['get', 'col'], 'fill-opacity': 0.5 } })
       m.addLayer({ id: 'nb-fill', type: 'fill', source: 'nb', paint: { 'fill-color': ['get', 'col'], 'fill-opacity': 0.4 } })
@@ -166,7 +180,7 @@ export default function App() {
       m.addLayer({ id: 'dist-line', type: 'line', source: 'dist', paint: { 'line-color': '#111827', 'line-width': 2.6 } })
       m.addLayer({ id: 'city-line', type: 'line', source: 'city', paint: { 'line-color': '#111827', 'line-width': 4.5 } })
     }
-  }, [mapReady, bnd, nb, view, tick])
+  }, [mapReady, bnd, nb, view, tick, ibnd])
 
   // seçime göre görünürlük ve vurgu
   useEffect(() => {
@@ -246,12 +260,39 @@ export default function App() {
   useEffect(() => { if (!regions.some(r => r.state === 'running' || r.state === 'queued')) return; const t = setInterval(refreshRegions, 4000); return () => clearInterval(t) }, [regions])
   const openRegion = (r: Any | null) => {
     const slug = r ? r.slug : ''
-    setRegion(slug); setReg(slug); setDistrict(''); setNbSel(0); setPt(null); setScen(null); setSum(null)
+    setRegion(slug); setReg(slug); setDistrict(''); setNbSel(0); setPt(null); setScen(null); setSum(null); setBnd(null); setNb(null)
     if (!r) j('/api/status').then(setSt)
     const bb = r ? r.bbox : st?.bbox
     if (bb && map.current) map.current.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: pad(), duration: 900 })
     setTab('Genel')
   }
+  const startAuto = async (d: Any, force = false) => {
+    setConfirmD(null)
+    try {
+      const m = await j('/api/regions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: d.id, demo: false, force }) })
+      setJob(m.slug); refreshRegions(); setTab('Genel')
+    } catch (e: any) {
+      if (String(e.message).includes('409')) setConfirmD(d)
+      else flash('Bu ilçe şu an analiz edilemiyor (çok büyük olabilir)')
+    }
+  }
+  const selectIst = (p: Any) => {
+    const here = bnd?.districts.features.some((f: Any) => f.properties.name === p.name)
+    if (here) { pickDistrict(p.name); return }
+    const fit = () => map.current?.fitBounds([[p.bbox[0], p.bbox[1]], [p.bbox[2], p.bbox[3]]], { padding: pad(), duration: 800 })
+    const ready = regions.find(r => r.id === +p.id && !r.demo && r.state === 'ready')
+    if (ready) { setPending(p.name); openRegion(ready); return }
+    if (region && pilotNames.includes(p.name)) { setPending(p.name); openRegion(null); return }
+    const run = regions.find(r => r.id === +p.id && !r.demo && (r.state === 'running' || r.state === 'queued'))
+    fit()
+    if (run) { setJob(run.slug); setTab('Genel'); return }
+    if (Math.max(p.w_km, p.h_km) > 25) { flash(p.name + ' tek seferde analiz için çok büyük (>25 km)'); return }
+    startAuto(p)
+  }
+  istRef.current = selectIst
+  useEffect(() => { const r = regions.find(x => x.slug === jobSlug); if (r?.state === 'ready') { setPending(r.name); setJob(''); openRegion(r) } }, [regions, jobSlug])
+  useEffect(() => { if (pending && bnd?.districts.features.some((f: Any) => f.properties.name === pending)) { const n = pending; setPending(''); pickDistrict(n) } }, [pending, bnd])
+  const cancelJob = (slug: string) => j(`/api/regions/${slug}/cancel`, { method: 'POST' }).then(() => { setJob(''); refreshRegions() }).catch(() => {})
   const startRegion = async (d: Any, demo: boolean) => {
     setConfirmD(null)
     try { await j('/api/regions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: d.id, demo }) }); refreshRegions() }
@@ -311,16 +352,27 @@ export default function App() {
         <div className="crumb"><b style={{ cursor: 'pointer' }} onClick={() => { setDistrict(''); setNbSel(0) }}>İstanbul</b>{district && <> › <b style={{ cursor: 'pointer' }} onClick={() => setNbSel(0)}>{district}</b></>}{nbSel ? <> › {nbName(nbSel)}</> : null} · {year} yaz ortalaması{region ? ' · ' + (regions.find(r => r.slug === region)?.name ?? '') : ''}</div>
         <div className="pills">{VIEWS.map(v => <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{v === 'Kapalı' ? 'Hepsi' : v}</button>)}</div>
         <div className="body">
-          {!district && tab === 'Genel' && <div className="lbl" style={{ marginBottom: 10 }}>Haritadan bir ilçeye tıkla ya da seç; uydu verisi yalnızca seçtiğin bölge için yüklenir.</div>}
+          {confirmD && <div className="card confirm">
+            <div className="ctitle">{confirmD.name}: büyük analiz</div>
+            <div className="lbl" style={{ marginBottom: 10 }}>{confirmD.w_km} × {confirmD.h_km} km. Gerçek uydu verisi ~{confirmD.est_pu.toLocaleString('tr-TR')} PU kota harcar (aylık ücretsiz hak 10.000 PU). Devam edilsin mi?</div>
+            <div className="chips"><button className="chip on" onClick={() => startAuto(confirmD, true)}>Başlat</button><button className="chip" onClick={() => setConfirmD(null)}>Vazgeç</button></div></div>}
+          {(() => { const jr = regions.find(r => r.slug === jobSlug); if (!jr) return null; const run = jr.state === 'running' || jr.state === 'queued'
+            return <div className="card jobcard"><div className="ctitle">{jr.name} {run ? 'analiz ediliyor' : jr.state === 'error' ? 'analizi başarısız' : 'iptal edildi'}{run && <b>%{Math.round((jr.progress ?? 0) * 100)}</b>}</div>
+              {run && <div className="bar big"><i style={{ width: Math.max(3, (jr.progress ?? 0) * 100) + '%', background: 'var(--black)' }} /></div>}
+              <div className="lbl" style={{ margin: '8px 0' }}>{jr.step}{run && !jr.demo ? ` · kota ~${jr.est_pu.toLocaleString('tr-TR')} PU` : ''}</div>
+              <div className="chips">{run ? <button className="chip" onClick={() => cancelJob(jr.slug)}>İptal</button> : <><button className="chip on" onClick={() => startAuto({ id: jr.id, w_km: 0, h_km: 0, est_pu: jr.est_pu, name: jr.name })}>Tekrar dene</button><button className="chip" onClick={() => setJob('')}>Kapat</button></>}</div></div> })()}
+          {!district && tab === 'Genel' && <div className="lbl" style={{ marginBottom: 10 }}>Haritadan istediğin ilçeye tıkla. Analiz edilmemişse otomatik başlar, hazır olunca açılır.</div>}
           {tab !== 'Bölgeler' && <div className="chips" style={{ marginBottom: 12 }}>
-            <select className="chip" value={district} onChange={e => e.target.value ? pickDistrict(e.target.value) : (setDistrict(''), setNbSel(0))}><option value="">İlçe seç</option>{areas.map((d: Any) => <option key={d.name}>{d.name}</option>)}</select>
+            <select className="chip" value={district} onChange={e => { const n = e.target.value; if (!n) { setDistrict(''); setNbSel(0); return } const f = ibnd?.features.find((x: Any) => x.properties.name === n); if (bnd?.districts.features.some((x: Any) => x.properties.name === n) || !f) pickDistrict(n); else selectIst({ ...f.properties, bbox: f.properties.bbox }) }}><option value="">İlçe seç</option>
+              <optgroup label="Analiz edildi">{areas.map((d: Any) => <option key={d.name}>{d.name}</option>)}</optgroup>
+              <optgroup label="Otomatik analiz edilir">{(ibnd?.features ?? []).filter((f: Any) => !areas.some((d: Any) => d.name === f.properties.name)).map((f: Any) => <option key={f.properties.id}>{f.properties.name}</option>)}</optgroup></select>
             {district && <select className="chip" value={nbSel} onChange={e => { const id = +e.target.value; setNbSel(id); const n = areas.flatMap((d: Any) => d.neighborhoods).find((x: Any) => x.id === id); if (n) flyTo(n.centroid) }}><option value={0}>Mahalle seç</option>{areas.find((d: Any) => d.name === district)?.neighborhoods.map((n: Any) => <option key={n.id} value={n.id}>{n.name}</option>)}</select>}
           </div>}
           {tab === 'Bölgeler' ? <div>
-            {confirmD && <div className="card confirm">
-              <div className="ctitle">{confirmD.name} analizi</div>
+            {false && <div className="card confirm">
+              <div className="ctitle">{confirmD.name}: büyük analiz</div>
               <div className="lbl" style={{ marginBottom: 10 }}>{confirmD.w_km} × {confirmD.h_km} km · gerçek Sentinel-2 / Landsat 2017–2025 indirilir, modeller eğitilir (yaklaşık {Math.max(5, Math.round(confirmD.est_pu / 120))}–{Math.max(10, Math.round(confirmD.est_pu / 60))} dk). Tahmini kota: <b style={{ color: 'var(--ink)' }}>~{confirmD.est_pu.toLocaleString('tr-TR')} PU</b> (aylık ücretsiz hakkın 10.000 PU'su).</div>
-              <div className="chips"><button className="chip on" onClick={() => startRegion(confirmD, false)}>Gerçek veriyle başlat</button><button className="chip" onClick={() => startRegion(confirmD, true)}>Örnek veriyle dene</button><button className="chip" onClick={() => setConfirmD(null)}>Vazgeç</button></div></div>}
+              <div className="chips"><button className="chip on" onClick={() => startAuto(confirmD, true)}>Gerçek veriyle başlat</button><button className="chip" onClick={() => startRegion(confirmD, true)}>Örnek veriyle dene</button><button className="chip" onClick={() => setConfirmD(null)}>Vazgeç</button></div></div>}
             <div className="ctitle">Bölgelerim</div>
             <div className={'reg' + (!region ? ' act' : '')}><div><b>Pilot alan</b><div className="lbl">Bağcılar · Esenler · Güngören · Bahçelievler</div></div>{!region ? <span className="badge good">Açık</span> : <button className="chip sm" onClick={() => openRegion(null)}>Aç</button>}</div>
             {regions.map(r => <div key={r.slug} className={'reg' + (region === r.slug ? ' act' : '')}><div style={{ flex: 1, minWidth: 0 }}><b>{r.name}{r.demo ? ' (örnek veri)' : ''}</b>
@@ -332,7 +384,7 @@ export default function App() {
             {!ist.length && <><div className="skel" /><div className="skel" /></>}
             {ist.filter(d => d.name.toLocaleLowerCase('tr').includes(rq.toLocaleLowerCase('tr'))).map(d => { const big = Math.max(d.w_km, d.h_km) > 25; const have = regions.find(r => r.id === d.id && !r.demo)
               return <div className="reg" key={d.id}><div style={{ flex: 1 }}><b>{d.name}</b><div className="lbl">{d.w_km} × {d.h_km} km · ~{d.est_pu.toLocaleString('tr-TR')} PU</div></div>
-                {have ? <span className="badge good">{have.state === 'ready' ? 'Hazır' : 'Sürüyor'}</span> : big ? <span className="badge gray">Çok büyük</span> : <button className="chip sm" onClick={() => setConfirmD(d)}>Analiz et</button>}</div> })}
+                {have ? <span className="badge good">{have.state === 'ready' ? 'Hazır' : 'Sürüyor'}</span> : big ? <span className="badge gray">Çok büyük</span> : <button className="chip sm" onClick={() => selectIst(d)}>Analiz et</button>}</div> })}
           </div> : !sum ? <><div className="skel" /><div className="skel" /><div className="skel" /></> : <>
             {tab === 'Genel' && <>
               <div className="kpis">
@@ -433,7 +485,9 @@ export default function App() {
       </div>
       <div className="powered"><span>powered by</span><img src="/vflai_logo.png" alt="VFLAI" /></div>
 
-      {tip && <div className="tip" style={{ left: tip.x, top: tip.y }}>{tip.dist
+      {tip && <div className="tip" style={{ left: tip.x, top: tip.y }}>{tip.dist && tip.p.lst === undefined
+        ? `${tip.p.name}\n${tip.p.w_km} × ${tip.p.h_km} km\nTıkla: otomatik analiz`
+        : tip.dist
         ? [['İlçe', tip.p.name], ['Yüzey Sıc.', `${fmt(tip.p.lst)} °C`], ['Mahalle', tip.p.n], ['Nüfus', Math.round(tip.p.pop).toLocaleString('tr-TR')]].map(([a, b]) => `${String(a).padEnd(12, '.')} ${b}`).join('\n')
         : (() => { const p = tip.p; const fc = JSON.parse(p.fc || '{}')['2030'] ?? []; return [['Mahalle', p.name], ['Yüzey Sıc.', `${fmt(p.lst)} °C`], ['2030 Tahmin', `${fmt(fc[1])} [${fmt(fc[0])}–${fmt(fc[2])}]`], ['Ağaç', `%${fmt(p.tree_frac * 100)}`], ['Sıra', `${p.rank} / ${p.n}`]].map(([a, b]) => `${String(a).padEnd(12, '.')} ${b}`).join('\n') })()}</div>}
 

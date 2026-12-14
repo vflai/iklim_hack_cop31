@@ -91,3 +91,5 @@ details summary{cursor:pointer;font-size:14.5px;color:var(--mute);margin:8px 0}
 .search{width:100%;border:1px solid var(--line);border-radius:999px;padding:10px 16px;font:inherit;font-size:14.5px;background:rgba(255,255,255,.85);margin-bottom:10px;outline:none}.search:focus{border-color:var(--black)}
 .confirm{background:#fff;border:1.5px solid var(--black)}
 .indet{animation:ind 1.4s ease-in-out infinite}@keyframes ind{0%{margin-left:-40%}100%{margin-left:100%}}
+
+.bar.big{height:12px;border-radius:7px}.jobcard{background:#fff;border:1.5px solid var(--black)}.jobcard b{font-weight:700}
