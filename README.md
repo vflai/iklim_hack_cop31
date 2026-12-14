@@ -10,6 +10,8 @@
 - Senaryo: bütçe veya ağaç sayısı ver, nereye dikilirse kaç °C serinleme, kaç kişi, ne kadar su ve para
 - Mahalle karnesi: kırılganlık, 3-30-300 skoru, 2017–2030 çizgisi, ısınmanın nedenleri (SHAP)
 - CSV, GeoJSON ve PDF çıktısı
+- Harita çıktısı: A4/A3, yatay/dikey, seçilen ölçekte PDF ya da PNG; başlık, notlar ve bilgi kutusu düzenlenebilir
+- Ağaç dikim analizi: önerilen alanlar haritada poligon olarak görünür
 
 ## Çalıştırma
 

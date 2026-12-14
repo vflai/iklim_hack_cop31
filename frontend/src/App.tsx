@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import MapExport from './MapExport'
 import maplibregl from 'maplibre-gl'
 import { Area, Bar, BarChart, Cell, CartesianGrid, ComposedChart, Line, Pie, PieChart, ResponsiveContainer, Tooltip as RTip, XAxis, YAxis } from 'recharts'
 import { HEAT, HEAT_NAMES, fmt, j, setRegion, withRegion } from './api'
@@ -65,6 +66,7 @@ export default function App() {
   const [tour, setTour] = useState(() => !localStorage.getItem('sk_tour'))
   const [tourStep, setTourStep] = useState(0)
   const [scen, setScen] = useState<Any>(null)
+  const [exporting, setExporting] = useState(false)
   const [scenBusy, setScenBusy] = useState(false)
   const [budget, setBudget] = useState(10)
   const [mode, setMode] = useState('tree')
@@ -253,6 +255,14 @@ export default function App() {
     if (!scen || !map.current) return
     scen.recommendations.forEach((r: Any, i: number) => { const el = document.createElement('div'); el.className = 'pin'; el.textContent = String(i + 1); markers.current.push(new maplibregl.Marker({ element: el }).setLngLat(r.centroid).addTo(map.current!)) })
   }, [scen])
+  useEffect(() => {
+    const m = map.current; if (!m || !mapReady || !m.getStyle()) return
+    ;['plant-fill', 'plant-line'].forEach(i => m.getLayer(i) && m.removeLayer(i)); if (m.getSource('plant')) m.removeSource('plant')
+    if (!scen?.sites) return
+    m.addSource('plant', { type: 'geojson', data: scen.sites })
+    m.addLayer({ id: 'plant-fill', type: 'fill', source: 'plant', paint: { 'fill-color': '#047857', 'fill-opacity': 0.82 } })
+    m.addLayer({ id: 'plant-line', type: 'line', source: 'plant', paint: { 'line-color': '#ffffff', 'line-width': 1.1 } })
+  }, [scen, mapReady, tick])
 
   const refreshRegions = () => j('/api/regions').then(setRegions).catch(() => {})
   useEffect(() => { refreshRegions() }, [])
@@ -311,7 +321,8 @@ export default function App() {
     setScenBusy(true)
     try {
       const r = await j('/api/scenario', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ area, budget: budget * 1e6, mode, assumptions: ass }) })
-      setScen(r); setLayer('scenario')
+      setScen(r); setTab('Senaryo')
+      if (r.sites?.features?.length) { const bb = new maplibregl.LngLatBounds(); r.sites.features.forEach((f: Any) => bounds(f.geometry).forEach(p => bb.extend(p as [number, number]))); map.current?.fitBounds(bb, { padding: pad(), duration: 900, maxZoom: 15.5 }) }
     } catch { flash('Senaryo hesaplanamadı, tekrar deneyin') }
     setScenBusy(false)
   }
@@ -361,6 +372,9 @@ export default function App() {
               {run && <div className="bar big"><i style={{ width: Math.max(3, (jr.progress ?? 0) * 100) + '%', background: 'var(--black)' }} /></div>}
               <div className="lbl" style={{ margin: '8px 0' }}>{jr.step}{run && !jr.demo ? ` · kota ~${jr.est_pu.toLocaleString('tr-TR')} PU` : ''}</div>
               <div className="chips">{run ? <button className="chip" onClick={() => cancelJob(jr.slug)}>İptal</button> : <><button className="chip on" onClick={() => startAuto({ id: jr.id, w_km: 0, h_km: 0, est_pu: jr.est_pu, name: jr.name })}>Tekrar dene</button><button className="chip" onClick={() => setJob('')}>Kapat</button></>}</div></div> })()}
+          <div className="actrow">
+            <button className="act green" disabled={scenBusy} onClick={runScenario}>{scenBusy ? 'Analiz ediliyor…' : '🌳 Ağaç dikim analizi'}</button>
+            <button className="act" onClick={() => setExporting(true)}>🖨 Harita çıktısı</button></div>
           {!district && tab === 'Genel' && <div className="lbl" style={{ marginBottom: 10 }}>Haritadan istediğin ilçeye tıkla. Analiz edilmemişse otomatik başlar, hazır olunca açılır.</div>}
           {tab !== 'Bölgeler' && <div className="chips" style={{ marginBottom: 12 }}>
             <select className="chip" value={district} onChange={e => { const n = e.target.value; if (!n) { setDistrict(''); setNbSel(0); return } const f = ibnd?.features.find((x: Any) => x.properties.name === n); if (bnd?.districts.features.some((x: Any) => x.properties.name === n) || !f) pickDistrict(n); else selectIst({ ...f.properties, bbox: f.properties.bbox }) }}><option value="">İlçe seç</option>
@@ -463,6 +477,18 @@ export default function App() {
         </div>
       </div>
 
+      {exporting && map.current && (() => {
+        const lbl = tmode === 'day' ? ({ d_truecolor: 'Gerçek renk', d_ndvi: 'NDVI', d_thermal: 'Yüzey sıcaklığı (°C)' } as Any)[dayLayer] : cat.flatMap(g => g.items).find((i: Any) => i.id === layer)?.label ?? ''
+        const place = nbSel ? nbName(nbSel) + ' Mah. / ' + district : district ? district + ' İlçesi' : 'İstanbul'
+        const f = bnd?.districts.features.find((x: Any) => x.properties.name === district)
+        const bb = f ? bounds(f.geometry) : null
+        const pal = tmode === 'day' ? (dayLayer === 'd_ndvi' ? ['#a50026', '#f46d43', '#fee08b', '#d9ef8b', '#66bd63', '#1a9850', '#006837'] : dayLayer === 'd_thermal' ? ['#30123b', '#4662d8', '#36aaf9', '#1ae4b6', '#a4fc3c', '#faba39', '#e4460a', '#7a0403'] : null) : legend?.palette
+        const lg = pal ? { palette: pal, min: tmode === 'day' ? (dayLayer === 'd_ndvi' ? '-0,1' : dinfo?.lo ?? '') : legend.min, max: tmode === 'day' ? (dayLayer === 'd_ndvi' ? '0,8' : dinfo?.hi ?? '') : legend.max, label: lbl } : null
+        const when = tmode === 'day' ? `${fmtDay(day)} tarihli uydu görüntüsü` : `${year} yaz ortalaması`
+        const info = ['Konu: ' + lbl, 'Zaman: ' + when, 'Kaynak: Sentinel-2 L2A, Landsat 8/9 (Copernicus CDSE)', 'Çözünürlük: 10 m görsel, 30 m analiz', 'Koordinat sistemi: WGS 84, Web Mercator (EPSG:3857)', 'Altlık: © OpenStreetMap, © CARTO'].join('\n')
+        const notes = scen?.sites ? `Ağaç dikim analizi: ${scen.kpi.trees.toLocaleString('tr-TR')} ağaç, ortalama serinleme ${fmt(scen.kpi.mean_dT, 1)} °C, tahmini maliyet ${fmt(scen.kpi.cost_try / 1e6, 1)} M₺. Alanlar ısı fazlası, nüfus ve 65+ yoğunluğuna göre sıralanmıştır; yapılaşma baskısı olan hücreler dışlanmıştır.` : 'Isı değerleri uydu yüzey sıcaklığıdır, hava sıcaklığı değildir. Tahmin ve senaryo sonuçları belirsizlik içerir.'
+        return <MapExport map={map.current} onClose={() => setExporting(false)} ctx={{ title: place + ': ' + lbl, subtitle: when + ' · Kentsel ısı analizi', info, notes, legend: lg, legendOn: !!lg, fit: bb ? [bb[0][0], bb[0][1], bb[1][0], bb[1][1]] : null, district, hasSites: !!scen?.sites, vecs: VECS.filter(([k]) => vec.includes(k)).map(([, l, c]) => [l, c]) }} />
+      })()}
       {tmode === 'year' && legend?.palette && rArea && <div className="lg"><div className="lbl">{cat.flatMap(g => g.items).find((i: Any) => i.id === layer)?.label}</div>
         <div className="legend">{legend.palette.map((c: string) => <i key={c} style={{ background: c }} />)}</div>
         <div className="lbl" style={{ display: 'flex', justifyContent: 'space-between' }}><span>{legend.min}</span><span>{legend.max}</span></div></div>}
