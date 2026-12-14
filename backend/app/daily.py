@@ -7,6 +7,7 @@ from . import config as C, copernicus as cp, grid as G
 
 SENSOR = {"d_truecolor": "s2", "d_ndvi": "s2", "d_thermal": "l8"}
 COLL = {"s2": "sentinel-2-l2a", "l8": "landsat-ot-l1"}
+CLOUD_OK = 40
 LABEL = {"s2": "Sentinel-2", "l8": "Landsat 8/9"}
 
 S2_RGB = """//VERSION=3
@@ -42,7 +43,8 @@ def available(days=120):
             out[k] = [{"date": d, "cloud": round(c)} for d, c in sorted(seen.items())]
         except Exception as e:      # ag/kota sorunu
             out[k] = []; out[k + "_err"] = str(e)[:120]
-    out["latest"] = {k: (out[k][-1]["date"] if out[k] else None) for k in ("s2", "l8")}
+    out["latest"] = {k: next((a["date"] for a in reversed(out[k]) if a["cloud"] <= CLOUD_OK), out[k][-1]["date"] if out[k] else None) for k in ("s2", "l8")}
+    out["latest_any"] = {k: (out[k][-1]["date"] if out[k] else None) for k in ("s2", "l8")}
     out["today"] = today.isoformat()
     return out
 
@@ -52,10 +54,13 @@ def resolve(layer, date):
     k = SENSOR[layer]
     av = available()[k]
     want = _d(date)
-    prior = [a["date"] for a in av if _d(a["date"]) <= want]
+    prior = [a for a in av if _d(a["date"]) <= want]
     if not prior:
         raise LookupError("Bu tarihten once sahne yok")
-    return prior[-1], k
+    clear = [a for a in prior if a["cloud"] <= CLOUD_OK]
+    exact = [a for a in prior if a["date"] == str(want)]
+    pick = exact[0] if exact and exact[0]["cloud"] <= CLOUD_OK else (clear or prior)[-1]
+    return pick["date"], k
 
 
 @functools.lru_cache(maxsize=8)
@@ -86,4 +91,5 @@ def info(layer, date):
     if layer == "d_thermal":
         lo, hi = float(np.nanpercentile(a, 2)), float(np.nanpercentile(a, 98))
     return {"layer": layer, "requested": str(date), "date": d, "sensor": LABEL[k], "age_days": (dt.date.today() - _d(d)).days,
-            "lo": lo, "hi": hi, "exact": d == str(date)[:10]}
+            "lo": lo, "hi": hi, "exact": d == str(date)[:10],
+            "cloud": next((x["cloud"] for x in available()[k] if x["date"] == d), None)}
