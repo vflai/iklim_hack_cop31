@@ -8,7 +8,7 @@ const SESSION = Date.now()
 const NAV: [string, string][] = [['Genel', '🗺'], ['Değişim', '◔'], ['Tahmin', '↗'], ['Senaryo', '🌳'], ['Mahalleler', '☰'], ['Rapor', '⇩']]
 const VIEWS = ['Isı sınıfı', 'Kırılganlık', '3-30-300', 'Değişim', 'Kapalı']
 const VECS: [string, string, string][] = [['trees', 'Ağaç', '#22c55e'], ['green', 'Yeşil alan', '#a3e635'], ['moist', 'Nemli alan', '#38bdf8']]
-const pad = () => { const w = window.innerWidth; return { left: Math.min(640, w * 0.45), top: 60, right: 80, bottom: 150 } }
+const pad = () => { const w = window.innerWidth; return { left: Math.min(470, w * 0.45), top: 60, right: 80, bottom: 150 } }
 
 const bounds = (g: Any): [[number, number], [number, number]] => {
   let a = 1e9, b = 1e9, c = -1e9, d = -1e9
@@ -17,13 +17,20 @@ const bounds = (g: Any): [[number, number], [number, number]] => {
 }
 const heatCol = (v: number, lo: number, hi: number) => HEAT[Math.max(0, Math.min(4, Math.floor((v - lo) / (hi - lo + 1e-9) * 5)))]
 
+function Kpi({ cls, label, val, unit, ser, delta }: Any) {
+  const mx = Math.max(...ser, 1), mn = Math.min(...ser, mx - 1)
+  return <div className={'kpi-card ' + cls}><div className="v">{val}<small> {unit}</small></div><div className="lbl">{label}</div>
+    <div className="spark">{(ser.length ? ser : Array.from({ length: 9 }, (_, i) => 3 + (i * 7) % 5)).map((v: number, i: number) => <i key={i} style={{ height: (ser.length ? 18 + (v - mn) / (mx - mn + 1e-6) * 82 : v * 18) + '%' }} />)}</div>
+    {delta != null && <span className={'delta ' + (delta > 0 ? 'up' : 'dn')}>{delta > 0 ? '+' : ''}{fmt(delta)} {delta > 0 ? '↑' : '↓'}</span>}</div>
+}
+
 export default function App() {
   const [st, setSt] = useState<Any>(null)
   const [cat, setCat] = useState<Any[]>([])
   const [layer, setLayer] = useState('lst')
   const [year, setYear] = useState(2025)
   const [yearB, setYearB] = useState(2017)
-  const [view, setView] = useState('Isı sınıfı')
+  const [view, setView] = useState('Kapalı')
   const [tab, setTab] = useState('Genel')
   const [district, setDistrict] = useState('')
   const [nbSel, setNbSel] = useState(0)
@@ -50,6 +57,7 @@ export default function App() {
   const [tip, setTip] = useState<Any>(null)
   const [vec, setVec] = useState<string[]>(['trees'])
   const [mapReady, setMapReady] = useState(false)
+  const [tick, setTick] = useState(0)
   const mapEl = useRef<HTMLDivElement>(null)
   const map2El = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
@@ -98,7 +106,7 @@ export default function App() {
     if (!st || !mapEl.current || map.current) return
     const m = new maplibregl.Map({ container: mapEl.current, style: baseStyle as Any, center: [28.85, 41.03], zoom: 11.6, minZoom: 8, maxZoom: 18, attributionControl: { compact: true } })
     map.current = m
-    m.on('load', () => setMapReady(true))
+    m.on('style.load', () => setMapReady(true))
     m.on('click', onMapClick)
     m.on('mousemove', (e) => {
       const lay = ref.current.district ? 'nb-fill' : 'dist-fill'
@@ -107,13 +115,14 @@ export default function App() {
       m.getCanvas().style.cursor = f ? 'pointer' : ''
       setTip(f ? { x: e.point.x, y: e.point.y, p: f.properties, dist: !ref.current.district } : null)
     })
-    return () => { m.remove(); map.current = null }
+    return () => { m.remove(); map.current = null; setMapReady(false) }
   }, [st])
 
   // sınır katmanları
   useEffect(() => {
     const m = map.current
     if (!m || !mapReady || !bnd || !nb) return
+    if (!m.getStyle()) { m.once('style.load', () => setTick(t => t + 1)); return }
     const dl = bnd.districts.features.map((f: Any) => f.properties.lst); const lo = Math.min(...dl), hi = Math.max(...dl)
     const dist = { ...bnd.districts, features: bnd.districts.features.map((f: Any) => ({ ...f, properties: { ...f.properties, col: heatCol(f.properties.lst, lo, hi) } })) }
     const vals = nb.features.map((f: Any) => f.properties.lst); const nlo = Math.min(...vals), nhi = Math.max(...vals)
@@ -128,7 +137,7 @@ export default function App() {
       m.addLayer({ id: 'dist-line', type: 'line', source: 'dist', paint: { 'line-color': '#ffffff', 'line-width': 3.2 } })
       m.addLayer({ id: 'city-line', type: 'line', source: 'city', paint: { 'line-color': '#ffffff', 'line-width': 5.5 } })
     }
-  }, [mapReady, bnd, nb, view])
+  }, [mapReady, bnd, nb, view, tick])
 
   // seçime göre görünürlük ve vurgu
   useEffect(() => {
@@ -137,12 +146,12 @@ export default function App() {
     m.setFilter('dist-fill', district ? none : null)
     const f: Any = district ? ['==', ['get', 'district'], district] : ['==', ['get', 'district'], '__yok__']
     m.setFilter('nb-fill', f); m.setFilter('nb-line', f)
-    m.setPaintProperty('nb-fill', 'fill-opacity', view === 'Kapalı' ? 0 : (area ? 0.14 : 0.4))
+    m.setPaintProperty('nb-fill', 'fill-opacity', view === 'Kapalı' ? ['case', ['==', ['get', 'id'], nbSel], 0.1, 0] : (district ? 0.22 : 0.45))
     m.setPaintProperty('nb-line', 'line-color', ['case', ['==', ['get', 'id'], nbSel], '#4cc2ff', '#ffffff'])
     m.setPaintProperty('nb-line', 'line-width', ['case', ['==', ['get', 'id'], nbSel], 4, 1])
     m.setPaintProperty('nb-line', 'line-opacity', ['case', ['==', ['get', 'id'], nbSel], 1, 0.4])
     m.setPaintProperty('dist-line', 'line-width', ['case', ['==', ['get', 'name'], district], 4.5, 3.2])
-  }, [district, nbSel, view, mapReady, bnd, nb, layer])
+  }, [district, nbSel, view, mapReady, bnd, nb, layer, tick])
   useEffect(() => { const m = map.current; if (m?.getLayer('sat')) { m.setLayoutProperty('sat', 'visibility', satellite ? 'visible' : 'none'); m.setLayoutProperty('dark', 'visibility', satellite ? 'none' : 'visible') } }, [satellite])
 
   // uydu verisi yalnızca seçili alan için
@@ -155,7 +164,7 @@ export default function App() {
       m.addSource('lyr', { type: 'raster', tiles: [`${location.origin}/tiles/${lyr}/${y}/{z}/{x}/{y}.png?b=${b}&opacity=1&v=${SESSION}&area=${encodeURIComponent(a)}`], tileSize: 256 })
       m.addLayer({ id: 'lyr', type: 'raster', source: 'lyr', paint: { 'raster-opacity': opacity, 'raster-fade-duration': 150 } }, m.getLayer('nb-fill') ? 'nb-fill' : undefined)
     }
-    if (m.isStyleLoaded()) go(); else m.once('idle', go)
+    if (m.getStyle()) go(); else m.once('style.load', go)
   }
   useEffect(() => { if (mapReady) setRaster(map.current, layer, year, yearB, rArea) }, [layer, year, yearB, rArea, mapReady, scen])
   useEffect(() => { if (map.current?.getLayer('lyr')) map.current.setPaintProperty('lyr', 'raster-opacity', opacity) }, [opacity])
@@ -183,7 +192,7 @@ export default function App() {
     map2.current = m
     const sync = () => m.jumpTo({ center: map.current!.getCenter(), zoom: map.current!.getZoom() })
     map.current!.on('move', sync)
-    m.on('load', () => setRaster(m, layer, cmpYear, yearB, rArea || 'd:' + (areas[0]?.name ?? '')))
+    m.on('style.load', () => setRaster(m, layer, cmpYear, yearB, rArea || 'd:' + (areas[0]?.name ?? '')))
     return () => { map.current?.off('move', sync); m.remove(); map2.current = null }
   }, [cmp, cmpYear])
 
@@ -223,29 +232,23 @@ export default function App() {
 
   return (
     <div className="app">
-      <div ref={mapEl} className="map" style={{ left: 206 }} />
-      {cmp && <div ref={map2El} className="map2" style={{ left: 206, clipPath: `inset(0 ${100 - split}% 0 0)` }} />}
-      {cmp && <div className="divider" style={{ left: `calc(206px + (100% - 206px) * ${split / 100} - 2px)` }} onMouseDown={e => {
-        const move = (ev: MouseEvent) => { const w = window.innerWidth - 206; setSplit(Math.max(5, Math.min(95, (ev.clientX - 206) / w * 100))) }
+      <div ref={mapEl} className="map" />
+      {cmp && <div ref={map2El} className="map2" style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }} />}
+      {cmp && <div className="divider" style={{ left: `calc(100% * ${split / 100} - 2px)` }} onMouseDown={e => {
+        const move = (ev: MouseEvent) => { setSplit(Math.max(5, Math.min(95, ev.clientX / window.innerWidth * 100))) }
         const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up) }
         window.addEventListener('mousemove', move); window.addEventListener('mouseup', up); e.preventDefault()
       }} />}
 
-      <div className="rail">
+      <div className="topnav">
         <div className="brand"><i />SerinKent</div>
-        {NAV.map(([t, ic]) => <button key={t} className={'nav' + (tab === t ? ' on' : '')} onClick={() => setTab(t)}><span>{ic}</span>{t}</button>)}
+        <div className="pillnav">{NAV.map(([t]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t}{t === 'Senaryo' && scen ? <em>{scen.recommendations.length}</em> : null}</button>)}</div>
         <div className="sp" />
-        <div className="ref"><span className={'badge ' + (st.mode === 'DEMO' ? 'bad' : 'good')}>{st.mode === 'DEMO' ? 'DEMO VERİ' : 'CANLI'}</span><br /><span className="lbl">CDSE: {st.quota_left.toLocaleString('tr-TR')} istek</span></div>
-      </div>
-
-      <div className="topbar">
-        <div className="pill"><span className="lbl">Katman</span>
-          <select value={layer} onChange={e => setLayer(e.target.value)}>{cat.map(g => <optgroup key={g.group} label={g.group}>{g.items.map((i: Any) => <option key={i.id} value={i.id}>{i.label}</option>)}</optgroup>)}</select></div>
-        <div className="pill"><span className="lbl">Renklendirme</span>
-          <select value={view} onChange={e => setView(e.target.value)}>{VIEWS.map(v => <option key={v}>{v}</option>)}</select></div>
-        <div className="pill"><span className="lbl">Karşılaştır</span>
-          <div style={{ display: 'flex', gap: 6 }}><button className={'chip' + (cmp ? ' on' : '')} style={{ padding: '2px 10px' }} onClick={() => setCmp(!cmp)}>{cmp ? 'Açık' : 'Kapalı'}</button>
-            {cmp && <select value={cmpYear} onChange={e => setCmpYear(+e.target.value)}>{st.years.map((y: Any) => <option key={y.year}>{y.year}</option>)}</select>}</div></div>
+        <div className="sel"><span>Katman</span><select value={layer} onChange={e => setLayer(e.target.value)}>{cat.map(g => <optgroup key={g.group} label={g.group}>{g.items.map((i: Any) => <option key={i.id} value={i.id}>{i.label}</option>)}</optgroup>)}</select></div>
+        <div className="sel"><span>Renk</span><select value={view} onChange={e => setView(e.target.value)}>{VIEWS.map(v => <option key={v}>{v}</option>)}</select></div>
+        <div className="sel"><span>Karşılaştır</span><div style={{ display: 'flex', gap: 6 }}><button className={'chip' + (cmp ? ' on' : '')} style={{ padding: '1px 10px' }} onClick={() => setCmp(!cmp)}>{cmp ? 'Açık' : 'Kapalı'}</button>
+          {cmp && <select value={cmpYear} onChange={e => setCmpYear(+e.target.value)}>{st.years.map((y: Any) => <option key={y.year}>{y.year}</option>)}</select>}</div></div>
+        <div className="who"><span className={'badge ' + (st.mode === 'DEMO' ? 'bad' : 'good')}>{st.mode === 'DEMO' ? 'DEMO' : 'CANLI'}</span><small>{st.quota_left.toLocaleString('tr-TR')} istek</small></div>
       </div>
       <div className="ibs">
         <button className="ib" onClick={() => map.current?.zoomIn()}>+</button><button className="ib" onClick={() => map.current?.zoomOut()}>−</button>
@@ -266,12 +269,16 @@ export default function App() {
           </div>
           {!sum ? <><div className="skel" /><div className="skel" /><div className="skel" /></> : <>
             {tab === 'Genel' && <>
-              <div className="tiles">
-                <div className="tile"><div className="lbl">Yüzey sıcaklığı</div><div className="big">{fmt(sum.lst)}<small> °C</small></div></div>
-                <div className="tile"><div className="lbl">2030 tahmini</div><div className="big">{fmt(sum.forecast?.['2030']?.[1])}<small> °C</small></div></div>
-                <div className="tile"><div className="lbl">Ağaç örtüsü</div><div className="big">%{fmt(sum.tree_frac * 100)}</div></div>
-                <div className="tile"><div className="lbl">Yapılaşma</div><div className="big">%{fmt(sum.built_frac * 100, 0)}</div></div>
+              <div className="kpis">
+                <Kpi cls="k1" label="Yüzey sıcaklığı" val={fmt(sum.lst)} unit="°C" ser={Object.values(sum.series ?? {}) as number[]} delta={sum.change} />
+                <Kpi cls="k2" label="2030 tahmini" val={fmt(sum.forecast?.['2030']?.[1])} unit="°C" ser={[...(Object.values(sum.series ?? {}) as number[]).slice(-4), sum.forecast?.['2030']?.[1]]} delta={(sum.forecast?.['2030']?.[1] ?? 0) - sum.lst} />
+                <Kpi cls="k3" label="Ağaç örtüsü" val={fmt(sum.tree_frac * 100)} unit="%" ser={[]} />
+                <Kpi cls="k1" label="Yapılaşma" val={fmt(sum.built_frac * 100, 0)} unit="%" ser={[]} />
               </div>
+              <div className="card gauge"><div className="lbl">Isı sınıfı dağılımı</div>
+                <svg viewBox="0 0 200 110" width="100%">{Array.from({ length: 41 }, (_, i) => { const a = Math.PI * (1 - i / 40), q = (i / 40) * 100; let acc = 0, c = 0; for (const k of sum.classes ?? []) { acc += k.pct; if (q <= acc) { c = k.cls; break } }
+                  const r1 = 66 + (i % 2) * 6, r2 = 86; return <line key={i} x1={100 + r1 * Math.cos(a)} y1={100 - r1 * Math.sin(a)} x2={100 + r2 * Math.cos(a)} y2={100 - r2 * Math.sin(a)} stroke={HEAT[c]} strokeWidth="3" strokeLinecap="round" /> })}
+                  <text x="100" y="78" textAnchor="middle" fill="#9aa5a0" fontSize="11">Şimdi</text><text x="100" y="98" textAnchor="middle" fill="#ffb84d" fontSize="19" fontWeight="700">{fmt(sum.lst)} °C</text></svg></div>
               {sum.classes?.map((c: Any) => <div className="row" key={c.cls}><i className="dot" style={{ background: HEAT[c.cls] }} /><span style={{ width: 76 }}>{HEAT_NAMES[c.cls]}</span>
                 <div className="bar"><i style={{ width: c.pct + '%', background: HEAT[c.cls] }} /></div><b style={{ width: 44, textAlign: 'right' }}>%{fmt(c.pct, 0)}</b></div>)}
               <div className="lbl" style={{ margin: '14px 0 6px' }}>Segmentler (seçili alanda)</div>
@@ -337,7 +344,7 @@ export default function App() {
         <div className="ticks">{st.years.map((y: Any) => <span key={y.year}>{y.year}</span>)}</div>
       </div>
 
-      {tip && <div className="tip" style={{ left: tip.x + 206, top: tip.y }}>{tip.dist
+      {tip && <div className="tip" style={{ left: tip.x, top: tip.y }}>{tip.dist
         ? [['İlçe', tip.p.name], ['Yüzey Sıc.', `${fmt(tip.p.lst)} °C`], ['Mahalle', tip.p.n], ['Nüfus', Math.round(tip.p.pop).toLocaleString('tr-TR')]].map(([a, b]) => `${String(a).padEnd(12, '.')} ${b}`).join('\n')
         : (() => { const p = tip.p; const fc = JSON.parse(p.fc || '{}')['2030'] ?? []; return [['Mahalle', p.name], ['Yüzey Sıc.', `${fmt(p.lst)} °C`], ['2030 Tahmin', `${fmt(fc[1])} [${fmt(fc[0])}–${fmt(fc[2])}]`], ['Ağaç', `%${fmt(p.tree_frac * 100)}`], ['Sıra', `${p.rank} / ${p.n}`]].map(([a, b]) => `${String(a).padEnd(12, '.')} ${b}`).join('\n') })()}</div>}
 
