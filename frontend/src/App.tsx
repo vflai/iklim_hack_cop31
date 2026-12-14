@@ -68,6 +68,7 @@ export default function App() {
   const [tourStep, setTourStep] = useState(0)
   const [scen, setScen] = useState<Any>(null)
   const [exporting, setExporting] = useState(false)
+  const [acts, setActs] = useState<Any[] | null>(null)
   const [now, setNow] = useState<Any>(null)
   const picked = useRef(false)
   const [scenBusy, setScenBusy] = useState(false)
@@ -124,7 +125,7 @@ export default function App() {
     const k = st?.maptiler
     const dark = k ? `https://api.maptiler.com/maps/dataviz-light/256/{z}/{x}/{y}.png?key=${k}` : 'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png'
     const sat = k ? `https://api.maptiler.com/maps/hybrid/256/{z}/{x}/{y}.jpg?key=${k}` : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-    return { version: 8 as const, sources: { dark: { type: 'raster', tiles: [dark], tileSize: 256, attribution: '© MapTiler © OpenStreetMap © CARTO' }, sat: { type: 'raster', tiles: [sat], tileSize: 256, maxzoom: 19, attribution: '© MapTiler © Esri' } },
+    return { version: 8 as const, sources: { dark: { type: 'raster', tiles: [dark], tileSize: 256, attribution: '© MapTiler © OpenStreetMap © CARTO' }, sat: { type: 'raster', tiles: [sat], tileSize: 256, maxzoom: 19 } },
       layers: [{ id: 'dark', type: 'raster', source: 'dark' }, { id: 'sat', type: 'raster', source: 'sat', layout: { visibility: 'none' } }] }
   }, [st?.maptiler])
 
@@ -147,7 +148,7 @@ export default function App() {
 
   useEffect(() => {
     if (!st || !mapEl.current || map.current) return
-    const m = new maplibregl.Map({ container: mapEl.current, style: baseStyle as Any, center: [28.85, 41.03], zoom: 11.6, minZoom: 8, maxZoom: 19.5, attributionControl: { compact: true } })
+    const m = new maplibregl.Map({ container: mapEl.current, style: baseStyle as Any, center: [28.85, 41.03], zoom: 11.6, minZoom: 8, maxZoom: 19.5, attributionControl: false })
     map.current = m
     m.on('style.load', () => setMapReady(true))
     m.on('click', onMapClick)
@@ -325,7 +326,8 @@ export default function App() {
     setScenBusy(true)
     try {
       const r = await j('/api/scenario', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ area, budget: budget * 1e6, mode, assumptions: ass }) })
-      setScen(r); setTab('Senaryo')
+      setScen(r); setTab('Senaryo'); setActs(null)
+      j('/api/actions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ area, budget: budget * 1e6 }) }).then(x => setActs(x.actions)).catch(() => setActs([]))
       if (r.sites?.features?.length) { const bb = new maplibregl.LngLatBounds(); r.sites.features.forEach((f: Any) => bounds(f.geometry).forEach(p => bb.extend(p as [number, number]))); map.current?.fitBounds(bb, { padding: pad(), duration: 900, maxZoom: 15.5 }) }
     } catch { flash('Senaryo hesaplanamadı, tekrar deneyin') }
     setScenBusy(false)
@@ -454,6 +456,14 @@ export default function App() {
               <details><summary>Varsayımlar</summary>{[['tree_cost_try', 'Ağaç maliyeti (₺)'], ['tree_water_l_year', 'Su (L/ağaç/yıl)'], ['crown_area_m2', 'Taç alanı (m²)'], ['elderly_weight', '65+ ağırlığı']].map(([k, l]) =>
                 <div className="field" key={k}><span>{l}</span><input type="number" value={ass[k] ?? st.assumptions[k]} onChange={e => setAss({ ...ass, [k]: +e.target.value })} /></div>)}</details>
               <button className="btn" disabled={scenBusy} onClick={runScenario}>{scenBusy ? 'Hesaplanıyor…' : (area ? 'Seçili alan için hesapla' : 'Tüm alan için hesapla')}</button>
+              {scen && <div style={{ marginTop: 14 }}>
+                <div className="ctitle">Öncelikli uygulamalar</div>
+                {acts === null ? <><div className="skel" /><div className="skel" /></> : acts.map((a: Any) => <div className="card act" key={a.kind + a.id} onClick={() => flyTo(a.centroid)}>
+                  <div className="ah"><span className="an">{a.rank}</span><div style={{ flex: 1 }}><b>{a.kind === 'tree' ? 'Ağaç dikimi' : 'Serin çatı'}</b><div className="lbl">{a.name} · {a.district}</div></div><span className={'badge ' + (a.kind === 'tree' ? 'good' : 'gray')}>{a.kind === 'tree' ? a.qty.toLocaleString('tr-TR') + ' ağaç' : Math.round(a.qty / 1000).toLocaleString('tr-TR') + ' bin m²'}</span></div>
+                  <div className="am"><span>Serinleme <b>{fmt(a.dT, 1)} °C</b></span><span>Maliyet <b>{fmt(a.cost_try / 1e6, 1)} M₺</b></span><span>Mahalle nüfusu <b>{a.pop.toLocaleString('tr-TR')}</b></span></div>
+                  <div className="aw">{a.kind === 'tree'
+                    ? <><div><b>Yüzey sıcaklığı:</b> gölge ve yaprak buharlaşması piksel sıcaklığını düşürür.</div><div><b>İnsan konforu:</b> yaya yolu ve çevre binalar serinler, {a.pop65.toLocaleString('tr-TR')} kişilik 65+ grubu en çok faydalanır.</div><div><b>Diğer:</b> karbon tutar, yağmur suyunu emer, yılda ~{Math.round(a.water_m3_year).toLocaleString('tr-TR')} m³ sulama suyu ister.</div></>
+                    : <><div><b>Yüzey sıcaklığı:</b> yansıtma (albedo) artar, çatı güneş ısısını az depolar.</div><div><b>Bina içi:</b> üst kat iç sıcaklığı ve klima enerjisi düşer.</div><div><b>Uygunluk:</b> ağaç dikecek yer olmayan yoğun yapılaşmış mahallede tek seçenek.</div></>}</div></div>)}</div>}
               {scen && <div style={{ marginTop: 12 }}>
                 <div className="tiles">
                   <div className="tile"><div className="lbl">Ağaç</div><div className="big">{scen.kpi.trees.toLocaleString('tr-TR')}</div></div>
@@ -490,7 +500,8 @@ export default function App() {
         const lg = pal ? { palette: pal, min: tmode === 'day' ? (dayLayer === 'd_ndvi' ? '-0,1' : dinfo?.lo ?? '') : legend.min, max: tmode === 'day' ? (dayLayer === 'd_ndvi' ? '0,8' : dinfo?.hi ?? '') : legend.max, label: lbl } : null
         const when = tmode === 'day' ? `${fmtDay(day)} tarihli uydu görüntüsü` : `${year} yaz ortalaması`
         const info = ['Konu: ' + lbl, 'Zaman: ' + when, 'Kaynak: Sentinel-2 L2A, Landsat 8/9 (Copernicus CDSE)', 'Çözünürlük: 10 m görsel, 30 m analiz', 'Koordinat sistemi: WGS 84, Web Mercator (EPSG:3857)', 'Altlık: © OpenStreetMap, © CARTO'].join('\n')
-        const notes = scen?.sites ? `Ağaç dikim analizi: ${scen.kpi.trees.toLocaleString('tr-TR')} ağaç, ortalama serinleme ${fmt(scen.kpi.mean_dT, 1)} °C, tahmini maliyet ${fmt(scen.kpi.cost_try / 1e6, 1)} M₺. Yalnızca boş (çıplak, çim, çalılık) alanlar değerlendirilmiştir; yapılaşmış, su, mevcut ağaçlı ve tarım alanları ile 2030'a kadar yapılaşma baskısı olan hücreler dışlanmıştır. Öncelik; ısı fazlası, nüfus ve 65+ yoğunluğuna göre belirlenmiştir.` : 'Isı değerleri uydu yüzey sıcaklığıdır, hava sıcaklığı değildir. Tahmin ve senaryo sonuçları belirsizlik içerir.'
+        const actTxt = acts?.length ? 'Öncelikli uygulamalar: ' + acts.map((a: Any) => `${a.rank}) ${a.name}: ${a.kind === 'tree' ? a.qty + ' ağaç' : Math.round(a.qty / 1000) + ' bin m² serin çatı'} (${fmt(a.dT, 1)} °C)`).join('; ') + '. ' : ''
+        const notes = scen?.sites ? actTxt + `Ağaç dikim analizi: ${scen.kpi.trees.toLocaleString('tr-TR')} ağaç, ortalama serinleme ${fmt(scen.kpi.mean_dT, 1)} °C, tahmini maliyet ${fmt(scen.kpi.cost_try / 1e6, 1)} M₺. Yalnızca boş (çıplak, çim, çalılık) alanlar değerlendirilmiştir; yapılaşmış, su, mevcut ağaçlı ve tarım alanları ile 2030'a kadar yapılaşma baskısı olan hücreler dışlanmıştır. Öncelik; ısı fazlası, nüfus ve 65+ yoğunluğuna göre belirlenmiştir.` : 'Isı değerleri uydu yüzey sıcaklığıdır, hava sıcaklığı değildir. Tahmin ve senaryo sonuçları belirsizlik içerir.'
         return <MapExport map={map.current} onClose={() => setExporting(false)} ctx={{ title: place + ': ' + lbl, subtitle: when + ' · Kentsel ısı analizi', info, notes, legend: lg, legendOn: !!lg, focus: f ? f.geometry : null, fit: bb ? [bb[0][0], bb[0][1], bb[1][0], bb[1][1]] : null, district, hasSites: !!scen?.sites, vecs: VECS.filter(([k]) => vec.includes(k)).map(([, l, c]) => [l, c]) }} />
       })()}
       {tmode === 'year' && legend?.palette && rArea && <div className="lg"><div className="lbl">{cat.flatMap(g => g.items).find((i: Any) => i.id === layer)?.label}</div>
@@ -539,7 +550,7 @@ export default function App() {
       </div>}
 
       {tour && <div className="tour"><div className="pop"><div style={{ fontWeight: 700, fontSize: 19 }}>SerinKent ({tourStep + 1}/3)</div>
-        <p style={{ color: '#d1d5db' }}>{['Haritada bir ilçeye tıkla: sınırı kalın çizilir, uydu verisi yalnızca o bölge için yüklenir.', 'İlçeden mahalleye in; sol panelde sıcaklık, tahmin ve ağaç etkisi var.', 'Alttaki çubukla 2017–2030 arasında gez; Senaryo sekmesinde nereye ağaç dikileceğini gör.'][tourStep]}</p>
+        <p style={{ color: '#3b4540' }}>{['Haritada istediğin ilçeye tıkla. Analiz edilmemişse otomatik başlar.', 'Soldan sıcaklık, ısı sınıfları ve ağacın etkisini gör; alttan günlük uydu görüntüsünü seç.', '"Ağaç dikim analizi" ile öncelikli dikim ve serin çatı önerilerini al, "Harita çıktısı" ile PDF hazırla.'][tourStep]}</p>
         <button className="btn" onClick={() => { if (tourStep < 2) setTourStep(tourStep + 1); else { setTour(false); localStorage.setItem('sk_tour', '1') } }}>{tourStep < 2 ? 'Devam' : 'Başla'}</button></div></div>}
     </div>
   )
