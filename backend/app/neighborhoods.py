@@ -1,5 +1,5 @@
 """Mahalle analizi: OSM sinirlari (yoksa 500 m kare grid), istatistik, kirilganlik, 3-30-300."""
-import json
+import json, os
 import numpy as np
 from rasterio import features as rfeat
 from shapely.geometry import shape, box, mapping
@@ -10,7 +10,22 @@ DISTRICTS = {"Bağcılar": (28.857, 41.040), "Esenler": (28.876, 41.043), "Güng
              "Bahçelievler": (28.862, 40.997)}
 
 
+_DIST = os.getenv("SERINKENT_DISTRICT", "")
+_DPOLY = None
+
+
+def _district_poly():
+    global _DPOLY
+    f = C.DATA / "district.geojson"
+    if _DPOLY is None and f.exists():
+        from shapely.ops import unary_union
+        _DPOLY = unary_union([shape(x["geometry"]) for x in json.loads(f.read_text(encoding="utf-8"))["features"]]).buffer(0)
+    return _DPOLY
+
+
 def district_of(lon, lat):
+    if _DIST:
+        return _DIST
     d = min(DISTRICTS, key=lambda d: (DISTRICTS[d][0] - lon) ** 2 + (DISTRICTS[d][1] - lat) ** 2)
     return d if (DISTRICTS[d][0] - lon) ** 2 + (DISTRICTS[d][1] - lat) ** 2 < 0.03 ** 2 else "Bölge"
 
@@ -23,7 +38,11 @@ def polygons():
         for f in gj["features"]:
             g0 = shape(f["geometry"])
             g = g0.intersection(bb)
-            if g.is_empty or g.area < 1e-6 or g.area / g0.area < 0.85:
+            dp = _district_poly()
+            if dp is not None:                 # secilen ilce: yalnizca onun mahalleleri
+                if not dp.contains(g0.representative_point()) or g.is_empty or g.area / g0.area < 0.6:
+                    continue
+            elif g.is_empty or g.area < 1e-6 or g.area / g0.area < 0.85:
                 continue              # veri alani disinda kalan mahalleler analiz edilmez
             g = g0
             c = g.representative_point()
