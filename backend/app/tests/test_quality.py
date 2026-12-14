@@ -75,3 +75,11 @@ def test_m7_toplam_farka_esit():
 def test_m5_araligi_sirali():
     f = forecast.bau()
     assert (f[:, 0] <= f[:, 1] + 1e-3).all() and (f[:, 1] <= f[:, 2] + 1e-3).all()
+
+
+def test_demo_verisi_uretilir(tmp_path):
+    import subprocess, sys, os
+    env = {**os.environ, "SERINKENT_DATA": str(tmp_path), "SERINKENT_DEMO": "1"}
+    r = subprocess.run([sys.executable, "-m", "app.prefetch", "--demo"], env=env, capture_output=True, text=True, cwd=C.ROOT / "backend")
+    assert r.returncode == 0, r.stderr[-300:]
+    assert len(list((tmp_path / "raw").glob("s2_*.tif"))) == 9 and (tmp_path / "raw" / "DEMO").exists()

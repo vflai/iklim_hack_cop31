@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(ROOT / ".env")
 
-DATA = ROOT / "data"
+DATA = Path(os.getenv("SERINKENT_DATA", str(ROOT / "data")))
 RAW = DATA / "raw"
 CACHE = DATA / "cache"
 MODELS = DATA / "models"
