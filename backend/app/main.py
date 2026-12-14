@@ -190,6 +190,41 @@ def areas():
     return {"districts": [{"name": k, "neighborhoods": sorted(v, key=lambda a: a["name"])} for k, v in sorted(ds.items())]}
 
 
+@functools.lru_cache(maxsize=1)
+def _lst_edges():
+    a = layers.array("lst", 2025); m = layers.area_mask("") > 0.5
+    return [31.0, 33.0, 35.0, 37.0]
+
+
+def _heat_classes(area):
+    """Isi sinifi: analiz alaninin 2025 yaz LST beslilerine gore, secili alandaki piksel yuzdeleri."""
+    a = layers.array("lst", 2025); m = layers.area_mask(area) > 0.5
+    e = _lst_edges(); cl = np.digitize(a[m], e)
+    n = max(1, int(m.sum())); lo = [None] + e; hi = e + [None]
+    return [{"cls": c, "pct": float((cl == c).sum() / n * 100), "area_km2": float((cl == c).sum() * G.CELL_M2 / 9 / 1e6), "lo": lo[c], "hi": hi[c]} for c in range(5)]
+
+
+@app.get("/api/daily/stats")
+def daily_stats(layer: str = "d_thermal", date: str = "", area: str = ""):
+    """En guncel goruntuden secili alanin hizli ozeti (nowcast)."""
+    from . import daily as DY
+    try:
+        a, d, k = DY.array(layer, date)
+    except Exception as e:
+        raise HTTPException(502, str(e))
+    a = np.squeeze(a)
+    h, w = a.shape
+    m = layers.area_mask(area)
+    m = m.reshape(G.H30, 3, G.W30, 3).mean((1, 3)) if h == G.H30 else m
+    v = a[(m > 0.5) & np.isfinite(a)]
+    allv = a[np.isfinite(a)]
+    if v.size < 20:
+        raise HTTPException(404, "Bu tarihte alanda gecerli piksel yok")
+    ref = float(np.median(allv))
+    return {"date": d, "sensor": k, "mean": float(v.mean()), "p10": float(np.percentile(v, 10)), "p90": float(np.percentile(v, 90)),
+            "max": float(v.max()), "hot_pct": float((v > np.percentile(allv, 75)).mean() * 100), "valid_pct": float(v.size / max(1, (m > 0.5).sum()) * 100), "ref": ref}
+
+
 @app.get("/api/summary")
 def summary(district: str = "", nb: int = 0):
     rows = [r for r in _nb()["neighborhoods"] if (not district or r["district"] == district) and (not nb or r["id"] == nb)]
@@ -200,10 +235,7 @@ def summary(district: str = "", nb: int = 0):
     ys = sorted(int(k) for k in rows[0]["series"])
     ser = {y: sum(r["series"][str(y)] * r["area_km2"] for r in rows) / area for y in ys}
     fut = {y: [sum(r["forecast"][str(y)][j] * r["area_km2"] for r in rows) / area for j in range(3)] for y in range(2026, 2031)}
-    classes = []
-    for c in range(5):
-        rr = [r for r in rows if r["heat_class"] == c]
-        classes.append({"cls": c, "n": len(rr), "area_km2": sum(r["area_km2"] for r in rr), "pct": sum(r["area_km2"] for r in rr) / area * 100})
+    classes = _heat_classes(f"n:{nb}" if nb else f"d:{district}" if district else "")
     att = {k: sum(r["attribution"]["components"][k] * r["area_km2"] for r in rows) / area for k in rows[0]["attribution"]["components"]}
     tot = sum(r["attribution"]["total"] * r["area_km2"] for r in rows) / area
     return {"district": district or "Tüm bölge", "area_km2": area, "lst": ser[ys[-1]], "series": ser, "forecast": fut,
@@ -281,26 +313,33 @@ def run_scenario(s: ScenarioIn):
     return {"kpi": r["kpi"], "recommendations": recs, "assumptions": r["assumptions"], "sites": planting_sites(r)}
 
 
-def planting_sites(r, limit=3000):
-    """Oncelik haritasi: 3 yuksek (butce kapsaminda), 2 orta, 1 dusuk. Yalniz bos, dikilebilir hucreler."""
-    from rasterio import features as rf
-    from shapely.geometry import shape, mapping
-    sc = r["score0"]
-    cls = np.zeros(sc.shape, np.uint8)
-    ok = sc > 0
-    if ok.any():
-        q1, q2 = np.quantile(sc[ok], [1 / 3, 2 / 3])
-        cls[ok] = 1; cls[ok & (sc >= q1)] = 2; cls[ok & (sc >= q2)] = 3
+def planting_sites(r, limit=100, gap=2):
+    """Makul dikim noktalari: oncelik puanina gore, birbirine en az `gap` hucre (~60 m) uzak. Her nokta cevresindeki bos hucreleri temsil eder."""
+    sc = r["score0"]; ok = sc > 0
     per = C.ASSUMPTIONS["intervention_tree_gain"] * scenario.AREA / C.ASSUMPTIONS["crown_area_m2"]
-    cell = (G.LON1 - G.LON0) / G.W30 * (G.LAT1 - G.LAT0) / G.H30
-    out = []
-    for g, v in rf.shapes(cls, mask=cls > 0, transform=G.T30, connectivity=4):
-        p = shape(g); cells = int(round(p.area / cell)) or 1
-        out.append({"type": "Feature", "geometry": mapping(p), "properties": {"pri": int(v), "cells": cells, "trees": int(cells * per)}})
-    out.sort(key=lambda f: (-f["properties"]["pri"], -f["properties"]["cells"]))
-    for i, f in enumerate(out):
-        f["properties"]["rank"] = i + 1
-    return {"type": "FeatureCollection", "features": out[:limit]}
+    ys, xs = np.where(ok)
+    order = np.argsort(sc[ys, xs])[::-1]
+    taken = np.zeros(sc.shape, bool); pts = []
+    for i in order:
+        y, x = ys[i], xs[i]
+        if taken[y, x]:
+            continue
+        y0, y1, x0, x1 = max(0, y - gap), y + gap + 1, max(0, x - gap), x + gap + 1
+        grp = ok[y0:y1, x0:x1] & ~taken[y0:y1, x0:x1]
+        n = int(grp.sum())
+        taken[y0:y1, x0:x1] |= ok[y0:y1, x0:x1]
+        lon = G.LON0 + (x + .5) / G.W30 * (G.LON1 - G.LON0); lat = G.LAT1 - (y + .5) / G.H30 * (G.LAT1 - G.LAT0)
+        pts.append((float(sc[y, x]), lon, lat, n, float(r["dT"][y, x])))
+        if len(pts) >= limit:
+            break
+    feats = []
+    if pts:
+        q = np.quantile([p[0] for p in pts], [1 / 3, 2 / 3])
+        for k, (v, lon, lat, n, dt) in enumerate(pts):
+            pri = 3 if v >= q[1] else 2 if v >= q[0] else 1
+            feats.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [round(lon, 6), round(lat, 6)]},
+                          "properties": {"rank": k + 1, "pri": pri, "trees": max(1, int(n * per)), "dT": round(dt, 2)}})
+    return {"type": "FeatureCollection", "features": feats}
 
 
 @functools.lru_cache(maxsize=1)
