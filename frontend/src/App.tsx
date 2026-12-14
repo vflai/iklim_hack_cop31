@@ -18,6 +18,8 @@ export default function App() {
   const [view, setView] = useState('Kapalı')
   const [tab, setTab] = useState('Genel')
   const [district, setDistrict] = useState('')
+  const [nbSel, setNbSel] = useState(0)
+  const [areas, setAreas] = useState<Any[]>([])
   const [sum, setSum] = useState<Any>(null)
   const [nb, setNb] = useState<Any>(null)
   const [opacity, setOpacity] = useState(0.85)
@@ -53,10 +55,12 @@ export default function App() {
   useEffect(() => {
     j('/api/status').then(setSt).catch(() => flash('Sunucuya ulaşılamadı'))
     j('/api/layers').then(setCat).catch(() => {})
+    j('/api/areas').then(d => setAreas(d.districts)).catch(() => {})
     j('/api/ale').then(setAle).catch(() => {})
     j('/api/tree_effect').then(setTe).catch(() => {})
   }, [])
-  useEffect(() => { setSum(null); j('/api/summary?district=' + encodeURIComponent(district)).then(setSum).catch(() => flash('Özet yüklenemedi')) }, [district])
+  const area = nbSel ? `n:${nbSel}` : district ? `d:${district}` : ''
+  useEffect(() => { setSum(null); j(`/api/summary?district=${encodeURIComponent(district)}&nb=${nbSel}`).then(setSum).catch(() => flash('Özet yüklenemedi')) }, [district, nbSel])
   useEffect(() => { j('/api/neighborhoods?year=' + year).then(setNb).catch(() => flash('Mahalleler yüklenemedi')) }, [year, scen])
 
   const baseStyle = useMemo(() => {
@@ -77,7 +81,7 @@ export default function App() {
     m.on('click', async (e) => {
       const f = m.queryRenderedFeatures(e.point, { layers: ['nb-fill'] })
       setPtLoad(true); setPt({ loading: true })
-      try { setPt(await j(`/api/point?lon=${e.lngLat.lng}&lat=${e.lngLat.lat}&year=${Math.min(year, 2025)}`)); if (f[0]) setPt((p: Any) => ({ ...p, nb: f[0].properties })) }
+      try { setPt(await j(`/api/point?lon=${e.lngLat.lng}&lat=${e.lngLat.lat}&year=${Math.min(year, 2025)}`)); if (f[0]) { setPt((p: Any) => ({ ...p, nb: f[0].properties })); setDistrict(f[0].properties.district); setNbSel(+f[0].properties.id) } }
       catch { setPt(null); flash('Bu nokta analiz alanının dışında') }
       setPtLoad(false)
     })
@@ -104,13 +108,13 @@ export default function App() {
     const go = () => {
       if (m.getLayer('lyr')) m.removeLayer('lyr')
       if (m.getSource('lyr')) m.removeSource('lyr')
-      m.addSource('lyr', { type: 'raster', tiles: [`${location.origin}/tiles/${lyr}/${y}/{z}/{x}/{y}.png?b=${b}&opacity=1&v=${SESSION}`], tileSize: 256 })
+      m.addSource('lyr', { type: 'raster', tiles: [`${location.origin}/tiles/${lyr}/${y}/{z}/{x}/{y}.png?b=${b}&opacity=1&v=${SESSION}&area=${encodeURIComponent(area)}`], tileSize: 256 })
       m.addLayer({ id: 'lyr', type: 'raster', source: 'lyr', paint: { 'raster-opacity': opacity, 'raster-fade-duration': 150 } }, m.getLayer('nb-fill') ? 'nb-fill' : undefined)
     }
     if (m.isStyleLoaded()) go(); else m.once('load', go)
   }
-  useEffect(() => { setRaster(map.current, layer, year, yearB) }, [layer, year, yearB, st, scen])
-  useEffect(() => { if (cmp) setRaster(map2.current, cmpLayer, cmpYear, yearB) }, [cmp, cmpLayer, cmpYear, st])
+  useEffect(() => { setRaster(map.current, layer, year, yearB) }, [layer, year, yearB, st, scen, area])
+  useEffect(() => { if (cmp) setRaster(map2.current, cmpLayer, cmpYear, yearB) }, [cmp, cmpLayer, cmpYear, st, area])
   useEffect(() => { if (map.current?.getLayer('lyr')) map.current.setPaintProperty('lyr', 'raster-opacity', opacity) }, [opacity])
   useEffect(() => { const m = map.current; if (m?.getLayer('street')) { m.setLayoutProperty('street', 'visibility', base ? 'visible' : 'none'); m.setLayoutProperty('base', 'visibility', base ? 'none' : 'visible') } }, [base])
 
@@ -138,6 +142,7 @@ export default function App() {
     }
     if (m.isStyleLoaded()) go(); else m.once('load', go)
   }, [nb, view, st])
+  useEffect(() => { const m = map.current; if (m?.getLayer('nb-line')) { m.setPaintProperty('nb-line', 'line-color', ['case', ['==', ['get', 'id'], nbSel], '#0f6cbd', '#ffffff']); m.setPaintProperty('nb-line', 'line-width', ['case', ['==', ['get', 'id'], nbSel], 3, view === 'Kapalı' ? 0.8 : 1.5]) } }, [nbSel, nb, view])
   useEffect(() => { const m = map.current; if (m?.getLayer('nb-fill')) m.setPaintProperty('nb-fill', 'fill-opacity', view !== 'Kapalı' ? Math.min(0.85, layer === 'truecolor' ? 0.85 : 0.35) : 0) }, [layer, view, nb])
 
   // oynat
@@ -150,7 +155,7 @@ export default function App() {
   useEffect(() => {
     markers.current.forEach(x => x.remove()); markers.current = []
     if (!scen || !map.current) return
-    scen.points.features.slice(0, 300).forEach((f: Any) => markers.current.push(new maplibregl.Marker({ color: '#16a34a', scale: 0.4 }).setLngLat(f.geometry.coordinates).addTo(map.current!)))
+    scen.recommendations.forEach((r: Any, i: number) => { const el = document.createElement('div'); el.className = 'pin'; el.textContent = String(i + 1); markers.current.push(new maplibregl.Marker({ element: el }).setLngLat(r.centroid).addTo(map.current!)) })
   }, [scen])
 
   const yt = (y: number) => st?.years?.find((a: Any) => a.year === y)?.type ?? ''
@@ -161,7 +166,7 @@ export default function App() {
   const runScenario = async () => {
     setScenBusy(true)
     try {
-      const r = await j('/api/scenario', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ budget: budget * 1e6, mode, assumptions: ass }) })
+      const r = await j('/api/scenario', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ area, budget: budget * 1e6, mode, assumptions: ass }) })
       setScen(r); setLayer('scenario'); setView('Senaryo ΔT')
     } catch { flash('Senaryo hesaplanamadı, tekrar deneyin') }
     setScenBusy(false)
@@ -185,10 +190,15 @@ export default function App() {
       }} />}
 
       <div className="top">
-        <div className="card"><div className="lbl">Bölge</div>
-          <select className="sel" value={district} onChange={e => { setDistrict(e.target.value); const c: Any = { Bağcılar: [28.857, 41.04], Esenler: [28.876, 41.043], Güngören: [28.875, 41.021], Bahçelievler: [28.862, 40.997] }; if (c[e.target.value]) flyTo(c[e.target.value]) }}>
-            <option value="">İstanbul · Pilot alan 🇹🇷</option>
-            {(sum?.districts ?? []).map((d: string) => <option key={d} value={d}>İstanbul · {d} 🇹🇷</option>)}
+        <div className="card"><div className="lbl">İlçe</div>
+          <select className="sel" value={district} onChange={e => { const d = e.target.value; setDistrict(d); setNbSel(0); const a = areas.find((x: Any) => x.name === d); if (a) { const cs = a.neighborhoods.map((n: Any) => n.centroid); const lon = cs.reduce((t: number, c: number[]) => t + c[0], 0) / cs.length, lat = cs.reduce((t: number, c: number[]) => t + c[1], 0) / cs.length; map.current?.flyTo({ center: [lon, lat], zoom: 13.4 }) } else map.current?.flyTo({ center: CENTER, zoom: 12.6 }) }}>
+            <option value="">Tüm ilçeler</option>
+            {areas.map((d: Any) => <option key={d.name} value={d.name}>{d.name}</option>)}
+          </select></div>
+        <div className="card"><div className="lbl">Mahalle</div>
+          <select className="sel" value={nbSel} onChange={e => { const id = +e.target.value; setNbSel(id); const n = areas.flatMap((d: Any) => d.neighborhoods).find((x: Any) => x.id === id); if (n) flyTo(n.centroid) }}>
+            <option value={0}>Tüm mahalleler</option>
+            {areas.filter((d: Any) => !district || d.name === district).flatMap((d: Any) => d.neighborhoods).map((n: Any) => <option key={n.id} value={n.id}>{n.name}</option>)}
           </select></div>
         <div className="card"><div className="lbl">Harita Katmanı</div>
           <select className="sel" value={layer} onChange={e => setLayer(e.target.value)}>
@@ -210,35 +220,32 @@ export default function App() {
 
       <div className="left">
         <div className="card">
-          <div className="title"><span>{district || 'Pilot alan'} (İst) ⌄</span><span className="lbl" style={{ fontSize: 13 }}>{sum ? fmt(sum.area_km2) : '…'} km²</span></div>
+          <div className="title"><span>{nbSel ? (areas.flatMap((d: Any) => d.neighborhoods).find((x: Any) => x.id === nbSel)?.name ?? '') : district || 'Tüm bölge'}</span><span className="lbl" style={{ fontSize: 13 }}>{sum ? fmt(sum.area_km2) : '…'} km²</span></div>
           <div className="sub"><span>Isı sırası: <b>{nb ? nb.features.filter((f: Any) => !district || f.properties.district === district).length : '…'}</b> mahalle</span>
             {sum && <span className={'badge ' + (sum.change > 0 ? 'bad' : 'good')}>{sum.change > 0 ? '+' : ''}{fmt(sum.change)} °C (2017→2025)</span>}</div>
         </div>
-        <div className="chips">{TABS.map(t => <button key={t} className={'chip' + (tab === t ? ' on' : '')} onClick={() => setTab(t)}>{t}</button>)}</div>
+        <div className="seg">{TABS.map(t => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t}</button>)}</div>
         <div className="card body">
           {!sum ? <><div className="skel" /><div className="skel" /><div className="skel" /></> : <>
             {tab === 'Genel' && <>
-              <div className="lbl" style={{ marginBottom: 6 }}>Isı sınıfları (mahalle sayısı · alan payı)</div>
+              <div className="tiles">
+                <div className="tile"><div className="lbl">Yüzey sıcaklığı</div><div className="big">{fmt(sum.lst)}<small> °C</small></div></div>
+                <div className="tile"><div className="lbl">2030 tahmini</div><div className="big">{fmt(sum.forecast['2030'][1])}<small> °C</small></div></div>
+                <div className="tile"><div className="lbl">Ağaç örtüsü</div><div className="big">%{fmt(sum.tree_frac * 100)}</div></div>
+                <div className="tile"><div className="lbl">Yapılaşma</div><div className="big">%{fmt(sum.built_frac * 100, 0)}</div></div>
+              </div>
               {sum.classes.map((c: Any) => <div className="row" key={c.cls}><i className="dot" style={{ background: HEAT[c.cls] }} />
-                <span style={{ width: 62 }}>{HEAT_NAMES[c.cls]}</span><span className="lbl" style={{ width: 20 }}>{c.n}</span>
-                <div className="bar"><i style={{ width: c.pct + '%', background: HEAT[c.cls] }} /></div><b style={{ width: 46, textAlign: 'right' }}>%{fmt(c.pct, 0)}</b></div>)}
-              <div className="row"><span>Ortalama yüzey sıcaklığı</span><b style={{ marginLeft: 'auto' }}>{fmt(sum.lst)} °C {mt2 && <span className="lbl">± {fmt(mt2.cv.blend.mae[0])}</span>}</b></div>
-              <div className="row"><span>Ağaç / yapılaşma</span><b style={{ marginLeft: 'auto' }}>%{fmt(sum.tree_frac * 100)} / %{fmt(sum.built_frac * 100, 0)}</b></div>
-              {te && <div style={{ marginTop: 10, background: '#f0fdf4', borderRadius: 10, padding: 10 }}>
-                <div className="lbl">Ağaç segmentasyonu ve etkisi (10 m, {te.year})</div>
-                <div style={{ fontSize: 12, margin: '4px 0' }}>%{fmt(te.coverage_pct)} ağaç örtüsü · {te.segments.toLocaleString('tr-TR')} parça · {fmt(te.area_ha, 0)} ha<br />
-                  Ağaçlı alan, ağaçsız alandan <b>{fmt(te.cooling_inside_vs_outside, 1)} °C</b> daha serin
-                  <button className="chip" style={{ marginLeft: 6 }} onClick={() => setLayer('trees')}>Haritada göster</button></div>
-                <div style={{ height: 110 }}><ResponsiveContainer><ComposedChart data={te.profile}>
-                  <XAxis dataKey="label" fontSize={9} /><YAxis domain={['auto', 'auto']} fontSize={10} width={28} /><RTip formatter={(v: Any) => fmt(v) + ' °C'} />
-                  <Line dataKey="lst" stroke="#15803d" strokeWidth={2} name="Ağaçtan uzaklık → LST" /></ComposedChart></ResponsiveContainer></div>
-                {te.classes.filter((c: Any) => c.n > 0).map((c: Any) => <div className="kpi" key={c.name}><span>{c.name} · {c.n} parça</span><b>−{fmt(c.cooling, 1)} °C</b></div>)}
-                <div className="foot">Serinleme = ağaç parçasının çevresindeki 10–60 m halka ile parça içi LST farkı.</div></div>}
-              <div style={{ marginTop: 10, background: '#f9fafb', borderRadius: 10, padding: 10 }}>
-                <div className="lbl">Model güveni</div>
-                {mt2 ? <div style={{ fontSize: 12, marginTop: 4 }}>CV MAE <b>{fmt(mt2.cv.blend.mae[0], 2)} °C</b> · kapsama (P10–P90) <b>%{fmt(mt2.cqr_coverage * 100, 0)}</b><br />
-                  {m('adversarial_validation') && <span className={'badge ' + (m('adversarial_validation').warning ? 'bad' : 'good')}>{m('adversarial_validation').warning ? 'Bu alan eğitim verisine benzemiyor — güven düşük' : 'Veri kayması yok'}</span>}</div> : <div className="skel" />}
-              </div></>}
+                <span style={{ width: 76 }}>{HEAT_NAMES[c.cls]}</span>
+                <div className="bar"><i style={{ width: c.pct + '%', background: HEAT[c.cls] }} /></div><b style={{ width: 44, textAlign: 'right' }}>%{fmt(c.pct, 0)}</b></div>)}
+              {te && <div style={{ marginTop: 12, background: 'rgba(22,163,74,.09)', borderRadius: 14, padding: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div><div className="lbl">Ağacın etkisi</div><div style={{ fontSize: 22, fontWeight: 700 }}>−{fmt(te.cooling_inside_vs_outside, 1)} °C</div></div>
+                  <button className="chip" onClick={() => setLayer('trees')}>Haritada göster</button></div>
+                <div style={{ height: 90 }}><ResponsiveContainer><ComposedChart data={te.profile}>
+                  <XAxis dataKey="label" fontSize={11} interval={0} tickLine={false} /><YAxis hide domain={['auto', 'auto']} /><RTip formatter={(v: Any) => fmt(v) + ' °C'} />
+                  <Line dataKey="lst" stroke="#15803d" strokeWidth={2.5} dot name="LST" /></ComposedChart></ResponsiveContainer></div>
+                <div className="lbl">Ağaca yakın alanlar uzaktakilerden daha serin · {te.segments.toLocaleString('tr-TR')} ağaç parçası</div></div>}
+              {mt2 && <div className="foot">Model hatası ±{fmt(mt2.cv.blend.mae[0], 1)} °C · {m('adversarial_validation')?.warning ? 'veri kayması var' : 'veri kayması yok'}</div>}</>}
             {tab === 'Değişim' && <>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <select className="chip" value={yearB} onChange={e => setYearB(+e.target.value)}>{st.years.filter((y: Any) => y.year < 2026).map((y: Any) => <option key={y.year}>{y.year}</option>)}</select>↔
@@ -269,18 +276,28 @@ export default function App() {
                   <div className="field" key={k}><span>{l}</span><input type="number" value={ass[k] ?? st.assumptions[k]} onChange={e => setAss({ ...ass, [k]: +e.target.value })} /></div>)}</details>
               <button className="btn" disabled={scenBusy} onClick={runScenario}>{scenBusy ? 'Hesaplanıyor…' : 'Hesapla'}</button>
               {scenBusy && <><div className="skel" /><div className="skel" /></>}
-              {scen && <div style={{ marginTop: 10 }}>
-                {[['Dikilen ağaç', scen.kpi.trees.toLocaleString('tr-TR')], ['Maliyet', fmt(scen.kpi.cost_try / 1e6) + ' M ₺'], ['Su', Math.round(scen.kpi.water_m3_year).toLocaleString('tr-TR') + ' m³/yıl'],
-                  ['Serinleyen kişi', scen.kpi.people_cooled.toLocaleString('tr-TR')], ['Ortalama ΔT', fmt(scen.kpi.mean_dT, 2) + ' °C'], ['En yüksek ΔT', fmt(scen.kpi.max_dT, 2) + ' °C'],
-                  ['Kişi·°C', Math.round(scen.kpi.person_degC).toLocaleString('tr-TR')], ['65+ ağırlıklı kişi·°C', Math.round(scen.kpi.person_degC_65w).toLocaleString('tr-TR')],
-                  ['Kişi·°C / 1M ₺', Math.round(scen.kpi.person_degC_per_1M_try).toLocaleString('tr-TR')], ['Kişi·°C / 1000 m³', Math.round(scen.kpi.person_degC_per_1000m3).toLocaleString('tr-TR')]]
-                  .map(([a, b]) => <div className="kpi" key={a}><span>{a}</span><b>{b}</b></div>)}
-                {scen.kpi.delta_vs_bau2030 != null && <div className="kpi" style={{ background: '#dcfce7', borderRadius: 8, padding: '6px 8px' }}><span>2030'da BAU'ya göre</span><b>{fmt(scen.kpi.delta_vs_bau2030, 2)} °C</b></div>}
+              {scen && <div style={{ marginTop: 12 }}>
+                <div className="tiles">
+                  <div className="tile"><div className="lbl">Ağaç</div><div className="big">{scen.kpi.trees.toLocaleString('tr-TR')}</div></div>
+                  <div className="tile"><div className="lbl">Serinleme</div><div className="big">{fmt(scen.kpi.mean_dT, 1)}<small> °C</small></div></div>
+                  <div className="tile"><div className="lbl">Faydalanan</div><div className="big">{scen.kpi.people_cooled.toLocaleString('tr-TR')}<small> kişi</small></div></div>
+                  <div className="tile"><div className="lbl">Maliyet · Su</div><div className="big">{fmt(scen.kpi.cost_try / 1e6, 1)}<small> M₺ · {Math.round(scen.kpi.water_m3_year / 1000)} bin m³</small></div></div>
+                </div>
+                {scen.kpi.delta_vs_bau2030 != null && <div className="kpi" style={{ background: 'rgba(22,163,74,.12)', borderRadius: 10, padding: '8px 10px' }}><span>2030'da BAU'ya göre (alan ort.)</span><b>{fmt(scen.kpi.delta_vs_bau2030, 2)} °C</b></div>}
+                <div className="lbl" style={{ margin: '12px 0 6px' }}>Nerelere dikilmeli (kişi·°C kazancına göre)</div>
+                {scen.recommendations.map((r: Any, i: number) => <div className="rec" key={r.id} onClick={() => flyTo(r.centroid)}>
+                  <div className="n">{i + 1}</div><div style={{ flex: 1 }}><b>{r.name}</b> <span className="lbl">{r.district}</span>
+                    <div className="lbl">{r.trees.toLocaleString('tr-TR')} ağaç · {fmt(r.dT, 1)} °C · {r.pop.toLocaleString('tr-TR')} kişi</div>
+                    <div className="why"><span>+{fmt(r.excess, 1)} °C sıcak</span><span>%{fmt(r.tree_pct, 0)} ağaç</span><span>{r.pop65.toLocaleString('tr-TR')} yaşlı</span></div></div></div>)}
+                <details><summary>Tüm göstergeler</summary>
+                  {[['En yüksek ΔT', fmt(scen.kpi.max_dT, 2) + ' °C'], ['Kişi·°C', Math.round(scen.kpi.person_degC).toLocaleString('tr-TR')], ['65+ ağırlıklı kişi·°C', Math.round(scen.kpi.person_degC_65w).toLocaleString('tr-TR')],
+                    ['Kişi·°C / 1M ₺', Math.round(scen.kpi.person_degC_per_1M_try).toLocaleString('tr-TR')], ['Kişi·°C / 1000 m³', Math.round(scen.kpi.person_degC_per_1000m3).toLocaleString('tr-TR')]]
+                    .map(([a, b]) => <div className="kpi" key={a}><span>{a}</span><b>{b}</b></div>)}</details>
                 {scen.kpi.extrapolation && <span className="badge bad">Ekstrapolasyon</span>}
               </div>}
-              {ale.length > 0 && <><div className="lbl" style={{ margin: '12px 0 2px' }}>Ağacın etkisi (ağaç oranı → LST)</div>
+              {ale.length > 0 && <details><summary>Ağaç oranı → sıcaklık eğrisi</summary>
                 <div style={{ height: 120 }}><ResponsiveContainer><ComposedChart data={ale.map(a => ({ x: Math.round(a.tree * 100), lst: a.lst, band: [a.lo, a.hi] }))}>
-                  <XAxis dataKey="x" unit="%" fontSize={10} /><YAxis domain={['auto', 'auto']} fontSize={10} width={30} /><Area dataKey="band" fill="#e5e7eb" stroke="none" /><Line dataKey="lst" stroke="#111" dot={false} /></ComposedChart></ResponsiveContainer></div></>}</>}
+                  <XAxis dataKey="x" unit="%" fontSize={10} /><YAxis domain={['auto', 'auto']} fontSize={10} width={30} /><Area dataKey="band" fill="#e5e7eb" stroke="none" /><Line dataKey="lst" stroke="#111" dot={false} /></ComposedChart></ResponsiveContainer></div></details>}</>}
             {tab === 'Mahalleler' && <div>
               {(nb?.features ?? []).filter((f: Any) => !district || f.properties.district === district).sort((a: Any, b: Any) => a.properties.rank - b.properties.rank).slice(0, 80).map((f: Any) => {
                 const p = f.properties; const s = JSON.parse(f.properties.sparse || '{}')
@@ -295,8 +312,7 @@ export default function App() {
               <button className="btn ghost" onClick={() => download('/api/report/geojson')}>GeoJSON indir</button>
               <button className="btn ghost" onClick={() => download('/api/report/pdf' + (pt?.nb ? '?id=' + pt.nb.id : ''))}>PDF mahalle karnesi{pt?.nb ? ` (${pt.nb.name})` : ' (en kırılgan)'}</button></div>}
           </>}
-          <div className="foot">kaynak: <b>Copernicus Sentinel-2, Landsat 8/9 (CDSE), ERA5-Land, CMIP6</b> | yıllar: <b>2017–2025 gözlem · 2026–2030 tahmin</b><br />
-            Yüzey sıcaklığı (hava sıcaklığı değil). Eksik pikseller ML ile doldurulur; model hatası ±{mt2 ? fmt(mt2.cv.blend.mae[0], 1) : '…'} °C. İklim verisi: {st.climate}. Mahalle sınırları: OpenStreetMap.</div>
+          <div className="foot">Copernicus Sentinel-2 · Landsat 8/9 · ERA5-Land · yüzey sıcaklığı, 2017–2025 gözlem, 2026–2030 tahmin</div>
         </div>
       </div>
 
