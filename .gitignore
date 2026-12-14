@@ -16,3 +16,4 @@ backend/.venv/
 .claude/
 .local/
 catboost_info/
+data/areas/
