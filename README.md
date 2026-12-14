@@ -1,6 +1,33 @@
 # SerinKent
 
-İstanbul için kentsel ısı adası haritası ve ağaçlandırma senaryosu aracı. Veri kaynağı Copernicus: Sentinel-2, Landsat 8/9 (CDSE), ERA5-Land ve CMIP6. Hazır analiz alanı: Bağcılar, Esenler, Güngören ve Bahçelievler (62 mahalle). Arayüzden ilçe ve mahalle seçilir; harita seçilen bölgenin sınırına göre yüklenir.
+Serin şehir kararı, uydudan mahalleye. İstanbul için mahalle bazlı kentsel ısı analizi ve ağaç / serin çatı önerisi. Veri: Copernicus (Sentinel-2, Landsat 8/9).
+
+![Genel](docs/img/genel.png)
+
+**Canlı sayfa:** https://vflai.github.io/iklim_hack_cop31/ · **Model ağırlıkları:** https://huggingface.co/momererkoc/serinkent-models
+
+## Belgeler
+
+| Dosya | İçerik |
+|---|---|
+| [docs/NASIL_KULLANILIR.md](docs/NASIL_KULLANILIR.md) | Ekran görüntüleriyle kullanım ve analiz adımları |
+| [docs/SerinKent_Prototip.mp4](docs/SerinKent_Prototip.mp4) | Prototip videosu |
+| [docs/SerinKent_Sunum.pptx](docs/SerinKent_Sunum.pptx) | 3 dakikalık sunum |
+| [docs/Prompt_Book.docx](docs/Prompt_Book.docx) | Prompt Book (5 prompt) |
+| [docs/YZ_KULLANIM_BEYANI.md](docs/YZ_KULLANIM_BEYANI.md) | Yapay zekâ kullanım beyanı |
+| [docs/VERI_KAYNAKLARI.md](docs/VERI_KAYNAKLARI.md) | Veri kaynakları listesi |
+| [docs/MODEL_KARTI.md](docs/MODEL_KARTI.md) | Model kartı ve metrikler |
+
+## Docker
+
+```bash
+cp .env.example .env     # Copernicus anahtarlarını doldur
+docker compose up --build
+```
+
+Arayüz: http://localhost:8000. Model ağırlıkları yoksa ilk açılışta Hugging Face'ten kendiliğinden indirilir (`HF_MODEL_REPO` ile değiştirilebilir).
+
+> Not: Proje yaklaşık 300 dakikada kuruldu; İstanbul'un 39 ilçesinin tamamı önceden analiz edilmedi. Seçilen ilçe ilk açılışta hesaplanır.
 
 ## Neler var
 
