@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import maplibregl from 'maplibre-gl'
-import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip as RTip, XAxis, YAxis } from 'recharts'
+import { Area, Bar, BarChart, Cell, CartesianGrid, ComposedChart, Line, Pie, PieChart, ResponsiveContainer, Tooltip as RTip, XAxis, YAxis } from 'recharts'
 import { HEAT, HEAT_NAMES, fmt, j } from './api'
 
 type Any = any
@@ -17,11 +17,9 @@ const bounds = (g: Any): [[number, number], [number, number]] => {
 }
 const heatCol = (v: number, lo: number, hi: number) => HEAT[Math.max(0, Math.min(4, Math.floor((v - lo) / (hi - lo + 1e-9) * 5)))]
 
-function Kpi({ cls, label, val, unit, ser, delta }: Any) {
-  const mx = Math.max(...ser, 1), mn = Math.min(...ser, mx - 1)
-  return <div className={'kpi-card ' + cls}><div className="v">{val}<small> {unit}</small></div><div className="lbl">{label}</div>
-    <div className="spark">{(ser.length ? ser : Array.from({ length: 9 }, (_, i) => 3 + (i * 7) % 5)).map((v: number, i: number) => <i key={i} style={{ height: (ser.length ? 18 + (v - mn) / (mx - mn + 1e-6) * 82 : v * 18) + '%' }} />)}</div>
-    {delta != null && <span className={'delta ' + (delta > 0 ? 'up' : 'dn')}>{delta > 0 ? '+' : ''}{fmt(delta)} {delta > 0 ? '↑' : '↓'}</span>}</div>
+function Kpi({ cls, label, val, unit, delta, sub }: Any) {
+  return <div className={'kpi-card ' + cls}><div className="kt"><span>{label}</span><i>↗</i></div><div className="v">{val}<small> {unit}</small></div>
+    <div className="ks">{delta != null && <em className={delta > 0 ? 'up' : 'dn'}>{delta > 0 ? '+' : ''}{fmt(delta)}°</em>} <span>{sub}</span></div></div>
 }
 
 export default function App() {
@@ -81,7 +79,7 @@ export default function App() {
 
   const baseStyle = useMemo(() => {
     const k = st?.maptiler
-    const dark = k ? `https://api.maptiler.com/maps/dataviz-dark/256/{z}/{x}/{y}.png?key=${k}` : 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'
+    const dark = k ? `https://api.maptiler.com/maps/dataviz-light/256/{z}/{x}/{y}.png?key=${k}` : 'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png'
     const sat = k ? `https://api.maptiler.com/maps/hybrid/256/{z}/{x}/{y}.jpg?key=${k}` : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
     return { version: 8 as const, sources: { dark: { type: 'raster', tiles: [dark], tileSize: 256, attribution: '© MapTiler © OpenStreetMap © CARTO' }, sat: { type: 'raster', tiles: [sat], tileSize: 256, attribution: '© MapTiler © Esri' } },
       layers: [{ id: 'dark', type: 'raster', source: 'dark' }, { id: 'sat', type: 'raster', source: 'sat', layout: { visibility: 'none' } }] }
@@ -133,9 +131,9 @@ export default function App() {
     if (!m.getLayer('dist-fill')) {
       m.addLayer({ id: 'dist-fill', type: 'fill', source: 'dist', paint: { 'fill-color': ['get', 'col'], 'fill-opacity': 0.5 } })
       m.addLayer({ id: 'nb-fill', type: 'fill', source: 'nb', paint: { 'fill-color': ['get', 'col'], 'fill-opacity': 0.4 } })
-      m.addLayer({ id: 'nb-line', type: 'line', source: 'nb', paint: { 'line-color': '#fff', 'line-opacity': 0.4, 'line-width': 1 } })
-      m.addLayer({ id: 'dist-line', type: 'line', source: 'dist', paint: { 'line-color': '#ffffff', 'line-width': 3.2 } })
-      m.addLayer({ id: 'city-line', type: 'line', source: 'city', paint: { 'line-color': '#ffffff', 'line-width': 5.5 } })
+      m.addLayer({ id: 'nb-line', type: 'line', source: 'nb', paint: { 'line-color': '#1f2937', 'line-opacity': 0.35, 'line-width': 1 } })
+      m.addLayer({ id: 'dist-line', type: 'line', source: 'dist', paint: { 'line-color': '#111827', 'line-width': 2.6 } })
+      m.addLayer({ id: 'city-line', type: 'line', source: 'city', paint: { 'line-color': '#111827', 'line-width': 4.5 } })
     }
   }, [mapReady, bnd, nb, view, tick])
 
@@ -147,10 +145,10 @@ export default function App() {
     const f: Any = district ? ['==', ['get', 'district'], district] : ['==', ['get', 'district'], '__yok__']
     m.setFilter('nb-fill', f); m.setFilter('nb-line', f)
     m.setPaintProperty('nb-fill', 'fill-opacity', view === 'Kapalı' ? ['case', ['==', ['get', 'id'], nbSel], 0.1, 0] : (district ? 0.22 : 0.45))
-    m.setPaintProperty('nb-line', 'line-color', ['case', ['==', ['get', 'id'], nbSel], '#4cc2ff', '#ffffff'])
+    m.setPaintProperty('nb-line', 'line-color', ['case', ['==', ['get', 'id'], nbSel], '#16a34a', '#1f2937'])
     m.setPaintProperty('nb-line', 'line-width', ['case', ['==', ['get', 'id'], nbSel], 4, 1])
-    m.setPaintProperty('nb-line', 'line-opacity', ['case', ['==', ['get', 'id'], nbSel], 1, 0.4])
-    m.setPaintProperty('dist-line', 'line-width', ['case', ['==', ['get', 'name'], district], 4.5, 3.2])
+    m.setPaintProperty('nb-line', 'line-opacity', ['case', ['==', ['get', 'id'], nbSel], 1, 0.35])
+    m.setPaintProperty('dist-line', 'line-width', ['case', ['==', ['get', 'name'], district], 4, 2.6])
   }, [district, nbSel, view, mapReady, bnd, nb, layer, tick])
   useEffect(() => { const m = map.current; if (m?.getLayer('sat')) { m.setLayoutProperty('sat', 'visibility', satellite ? 'visible' : 'none'); m.setLayoutProperty('dark', 'visibility', satellite ? 'none' : 'visible') } }, [satellite])
 
@@ -245,22 +243,22 @@ export default function App() {
         <div className="pillnav">{NAV.map(([t]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t}{t === 'Senaryo' && scen ? <em>{scen.recommendations.length}</em> : null}</button>)}</div>
         <div className="sp" />
         <div className="sel"><span>Katman</span><select value={layer} onChange={e => setLayer(e.target.value)}>{cat.map(g => <optgroup key={g.group} label={g.group}>{g.items.map((i: Any) => <option key={i.id} value={i.id}>{i.label}</option>)}</optgroup>)}</select></div>
-        <div className="sel"><span>Renk</span><select value={view} onChange={e => setView(e.target.value)}>{VIEWS.map(v => <option key={v}>{v}</option>)}</select></div>
         <div className="sel"><span>Karşılaştır</span><div style={{ display: 'flex', gap: 6 }}><button className={'chip' + (cmp ? ' on' : '')} style={{ padding: '1px 10px' }} onClick={() => setCmp(!cmp)}>{cmp ? 'Açık' : 'Kapalı'}</button>
           {cmp && <select value={cmpYear} onChange={e => setCmpYear(+e.target.value)}>{st.years.map((y: Any) => <option key={y.year}>{y.year}</option>)}</select>}</div></div>
         <div className="who"><span className={'badge ' + (st.mode === 'DEMO' ? 'bad' : 'good')}>{st.mode === 'DEMO' ? 'DEMO' : 'CANLI'}</span><small>{st.quota_left.toLocaleString('tr-TR')} istek</small></div>
       </div>
       <div className="ibs">
         <button className="ib" onClick={() => map.current?.zoomIn()}>+</button><button className="ib" onClick={() => map.current?.zoomOut()}>−</button>
-        <button className="ib" title="Uydu / koyu altlık" onClick={() => setSatellite(!satellite)}>🌐</button>
+        <button className="ib" title="Uydu / açık altlık" onClick={() => setSatellite(!satellite)}>🌐</button>
         <button className="ib" title="Opaklık" onClick={() => setOpacity(o => o > 0.5 ? 0.4 : 0.85)}>◐</button>
       </div>
       {err && <div className="toast">{err}</div>}
 
       <div className="panel">
-        <div className="head">{(district || nbSel) ? <button onClick={back}>←</button> : null}<span style={{ flex: 1 }}>{title}</span>
+        <div className="head">{(district || nbSel) ? <button onClick={back}>←</button> : null}<h1>{title}</h1>
           {sum && sum.change != null && <span className={'badge ' + (sum.change > 0 ? 'bad' : 'good')}>{sum.change > 0 ? '+' : ''}{fmt(sum.change)} °C</span>}</div>
-        <div className="crumb"><b style={{ cursor: 'pointer' }} onClick={() => { setDistrict(''); setNbSel(0) }}>İstanbul</b>{district && <> › <b style={{ cursor: 'pointer' }} onClick={() => setNbSel(0)}>{district}</b></>}{nbSel ? <> › {nbName(nbSel)}</> : null}</div>
+        <div className="crumb"><b style={{ cursor: 'pointer' }} onClick={() => { setDistrict(''); setNbSel(0) }}>İstanbul</b>{district && <> › <b style={{ cursor: 'pointer' }} onClick={() => setNbSel(0)}>{district}</b></>}{nbSel ? <> › {nbName(nbSel)}</> : null} · {year} yaz ortalaması</div>
+        <div className="pills">{VIEWS.map(v => <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{v === 'Kapalı' ? 'Hepsi' : v}</button>)}</div>
         <div className="body">
           {!district && tab === 'Genel' && <div className="lbl" style={{ marginBottom: 10 }}>Haritadan bir ilçeye tıkla ya da seç; uydu verisi yalnızca seçtiğin bölge için yüklenir.</div>}
           <div className="chips" style={{ marginBottom: 12 }}>
@@ -270,23 +268,34 @@ export default function App() {
           {!sum ? <><div className="skel" /><div className="skel" /><div className="skel" /></> : <>
             {tab === 'Genel' && <>
               <div className="kpis">
-                <Kpi cls="k1" label="Yüzey sıcaklığı" val={fmt(sum.lst)} unit="°C" ser={Object.values(sum.series ?? {}) as number[]} delta={sum.change} />
-                <Kpi cls="k2" label="2030 tahmini" val={fmt(sum.forecast?.['2030']?.[1])} unit="°C" ser={[...(Object.values(sum.series ?? {}) as number[]).slice(-4), sum.forecast?.['2030']?.[1]]} delta={(sum.forecast?.['2030']?.[1] ?? 0) - sum.lst} />
-                <Kpi cls="k3" label="Ağaç örtüsü" val={fmt(sum.tree_frac * 100)} unit="%" ser={[]} />
-                <Kpi cls="k1" label="Yapılaşma" val={fmt(sum.built_frac * 100, 0)} unit="%" ser={[]} />
+                <Kpi cls="k1" label="Yüzey sıcaklığı" val={fmt(sum.lst)} unit="°C" delta={sum.change} sub="2017'ye göre" />
+                <Kpi cls="k2" label="2030 tahmini" val={fmt(sum.forecast?.['2030']?.[1])} unit="°C" delta={(sum.forecast?.['2030']?.[1] ?? 0) - sum.lst} sub="2025'e göre" />
+                <Kpi cls="k3" label="Ağaç örtüsü" val={fmt(sum.tree_frac * 100)} unit="%" sub="10 m segmentasyon" />
+                <Kpi cls="k3" label="Yapılaşma" val={fmt(sum.built_frac * 100, 0)} unit="%" sub="arazi örtüsü modeli" />
               </div>
-              <div className="card gauge"><div className="lbl">Isı sınıfı dağılımı</div>
-                <svg viewBox="0 0 200 110" width="100%">{Array.from({ length: 41 }, (_, i) => { const a = Math.PI * (1 - i / 40), q = (i / 40) * 100; let acc = 0, c = 0; for (const k of sum.classes ?? []) { acc += k.pct; if (q <= acc) { c = k.cls; break } }
-                  const r1 = 66 + (i % 2) * 6, r2 = 86; return <line key={i} x1={100 + r1 * Math.cos(a)} y1={100 - r1 * Math.sin(a)} x2={100 + r2 * Math.cos(a)} y2={100 - r2 * Math.sin(a)} stroke={HEAT[c]} strokeWidth="3" strokeLinecap="round" /> })}
-                  <text x="100" y="78" textAnchor="middle" fill="#9aa5a0" fontSize="11">Şimdi</text><text x="100" y="98" textAnchor="middle" fill="#ffb84d" fontSize="19" fontWeight="700">{fmt(sum.lst)} °C</text></svg></div>
-              {sum.classes?.map((c: Any) => <div className="row" key={c.cls}><i className="dot" style={{ background: HEAT[c.cls] }} /><span style={{ width: 76 }}>{HEAT_NAMES[c.cls]}</span>
-                <div className="bar"><i style={{ width: c.pct + '%', background: HEAT[c.cls] }} /></div><b style={{ width: 44, textAlign: 'right' }}>%{fmt(c.pct, 0)}</b></div>)}
-              <div className="lbl" style={{ margin: '14px 0 6px' }}>Segmentler (seçili alanda)</div>
-              <div className="chips">{VECS.map(([k, l, c]) => <button key={k} className={'chip' + (vec.includes(k) ? ' on' : '')} style={vec.includes(k) ? { background: c } : {}} onClick={() => setVec(vec.includes(k) ? vec.filter(x => x !== k) : [...vec, k])}>{l}</button>)}</div>
-              {te && <div className="tile" style={{ marginTop: 14 }}>
-                <div className="lbl">Ağacın etkisi</div><div style={{ fontSize: 24, fontWeight: 700 }}>−{fmt(Math.abs(te.cooling_inside_vs_outside ?? te.cooling ?? 0), 1)} °C</div>
-                <div style={{ height: 90 }}><ResponsiveContainer><ComposedChart data={te.profile}><XAxis dataKey="label" fontSize={11} interval={0} tickLine={false} stroke="#9aa0ab" /><YAxis hide domain={['auto', 'auto']} /><RTip formatter={(v: Any) => fmt(v) + ' °C'} />
-                  <Line dataKey="lst" stroke="#4ade80" strokeWidth={2.5} dot /></ComposedChart></ResponsiveContainer></div>
+              <div className="card">
+                <div className="ctitle">Isı sınıfı dağılımı</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ width: 170, height: 170, position: 'relative' }}><ResponsiveContainer><PieChart><Pie data={sum.classes} dataKey="pct" innerRadius={52} outerRadius={78} paddingAngle={2} stroke="none" cornerRadius={4}>{sum.classes.map((c: Any) => <Cell key={c.cls} fill={HEAT[c.cls]} />)}</Pie></PieChart></ResponsiveContainer>
+                    <div className="donut"><b>%{fmt(sum.classes.filter((c: Any) => c.cls >= 3).reduce((a: number, c: Any) => a + c.pct, 0), 0)}</b><span>sıcak alan</span></div></div>
+                  <div style={{ flex: 1 }}>{sum.classes.map((c: Any) => <div className="row" key={c.cls} style={{ padding: '3px 0', fontSize: 14 }}><i className="dot" style={{ background: HEAT[c.cls] }} /><span style={{ flex: 1 }}>{HEAT_NAMES[c.cls]}</span><b>%{fmt(c.pct, 0)}</b></div>)}</div></div></div>
+              <div className="card">
+                <div className="ctitle">Sıcaklık geçmişi ve tahmin <span className="lbl">°C</span></div>
+                <div style={{ height: 150 }}><ResponsiveContainer><BarChart data={[...Object.entries(sum.series ?? {}).map(([y, v]) => ({ y, v, f: 0 })), ...Object.entries(sum.forecast ?? {}).filter(([y]) => +y > 2025).map(([y, v]: Any) => ({ y, v: v[1], f: 1 }))]} margin={{ top: 8, right: 0, left: -28, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(0,0,0,.08)" /><XAxis dataKey="y" fontSize={11} tickLine={false} axisLine={false} stroke="#6b7280" /><YAxis domain={['dataMin - 1', 'dataMax + 0.5']} fontSize={11} tickLine={false} axisLine={false} stroke="#6b7280" tickFormatter={(v: number) => v.toFixed(0)} />
+                  <RTip cursor={{ fill: 'rgba(0,0,0,.04)' }} formatter={(v: Any) => fmt(v) + ' °C'} />
+                  <Bar dataKey="v" radius={[8, 8, 8, 8]}>{[...Object.keys(sum.series ?? {}), ...Object.keys(sum.forecast ?? {}).filter(y => +y > 2025)].map(y => <Cell key={y} fill={+y === year ? '#111827' : +y > 2025 ? '#86efac' : '#d4d9d6'} />)}</Bar></BarChart></ResponsiveContainer></div></div>
+              <div className="card">
+                <div className="ctitle">Mahalle ısı takvimi <span className="lbl">en sıcak 8</span></div>
+                {(() => { const rows = (nb?.features ?? []).filter((f: Any) => !district || f.properties.district === district).sort((a: Any, b: Any) => a.properties.rank - b.properties.rank).slice(0, 8); const yrs = Object.keys(rows[0]?.properties.series ?? {}); const all = rows.flatMap((f: Any) => Object.values(f.properties.series ?? {}) as number[]); const lo = Math.min(...all), hi = Math.max(...all)
+                  return <div className="hgrid" style={{ gridTemplateColumns: `92px repeat(${yrs.length}, 1fr)` }}>{rows.map((f: Any) => [<span key={f.properties.id + 'n'} className="hn" onClick={() => { setNbSel(f.properties.id) }}>{f.properties.name}</span>, ...yrs.map(y => { const v = f.properties.series[y]; const t = (v - lo) / (hi - lo + 1e-6); return <i key={f.properties.id + y} title={`${y}: ${fmt(v)} °C`} style={{ background: `hsl(${95 - t * 80} ${60 + t * 20}% ${86 - t * 38}%)` }} /> })])}
+                    <span />{yrs.map(y => <small key={y}>{y.slice(2)}</small>)}</div> })()}</div>
+              <div className="lbl" style={{ margin: '4px 2px 6px' }}>Segmentler (seçili alanda)</div>
+              <div className="chips">{VECS.map(([k, l, c]) => <button key={k} className={'chip' + (vec.includes(k) ? ' on' : '')} style={vec.includes(k) ? { background: c, color: '#fff' } : {}} onClick={() => setVec(vec.includes(k) ? vec.filter(x => x !== k) : [...vec, k])}>{l}</button>)}</div>
+              {te && <div className="card" style={{ marginTop: 12 }}>
+                <div className="ctitle">Ağacın etkisi <b style={{ fontSize: 22 }}>−{fmt(Math.abs(te.cooling_inside_vs_outside ?? 0), 1)} °C</b></div>
+                <div style={{ height: 90 }}><ResponsiveContainer><ComposedChart data={te.profile}><XAxis dataKey="label" fontSize={11} interval={0} tickLine={false} axisLine={false} stroke="#6b7280" /><YAxis hide domain={['auto', 'auto']} /><RTip formatter={(v: Any) => fmt(v) + ' °C'} />
+                  <Line dataKey="lst" stroke="#16a34a" strokeWidth={2.5} dot /></ComposedChart></ResponsiveContainer></div>
                 <div className="lbl">Ağaca yakın alanlar daha serin</div></div>}
               {mt2?.cv?.blend && <div className="foot">Model hatası ±{fmt(mt2.cv.blend.mae?.[0] ?? mt2.cv.blend.mae, 1)} °C</div>}</>}
             {tab === 'Değişim' && <>
