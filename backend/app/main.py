@@ -281,21 +281,23 @@ def run_scenario(s: ScenarioIn):
     return {"kpi": r["kpi"], "recommendations": recs, "assumptions": r["assumptions"], "sites": planting_sites(r)}
 
 
-def planting_sites(r, limit=2500):
-    """Secilen 30 m hucreleri bitisik kumeler halinde poligona cevir (haritada dikim alanlari)."""
+def planting_sites(r, limit=3000):
+    """Oncelik haritasi: 3 yuksek (butce kapsaminda), 2 orta, 1 dusuk. Yalniz bos, dikilebilir hucreler."""
     from rasterio import features as rf
     from shapely.geometry import shape, mapping
-    ch = r["chosen"] == 1
+    sc = r["score0"]
+    cls = np.zeros(sc.shape, np.uint8)
+    ok = sc > 0
+    if ok.any():
+        q1, q2 = np.quantile(sc[ok], [1 / 3, 2 / 3])
+        cls[ok] = 1; cls[ok & (sc >= q1)] = 2; cls[ok & (sc >= q2)] = 3
     per = C.ASSUMPTIONS["intervention_tree_gain"] * scenario.AREA / C.ASSUMPTIONS["crown_area_m2"]
+    cell = (G.LON1 - G.LON0) / G.W30 * (G.LAT1 - G.LAT0) / G.H30
     out = []
-    for g, _ in rf.shapes(ch.astype("uint8"), mask=ch, transform=G.T30, connectivity=8):
-        p = shape(g)
-        c = p.representative_point()
-        ix = int((c.x - G.LON0) / (G.LON1 - G.LON0) * G.W30); iy = int((G.LAT1 - c.y) / (G.LAT1 - G.LAT0) * G.H30)
-        cells = int(round(p.area / ((G.LON1 - G.LON0) / G.W30 * (G.LAT1 - G.LAT0) / G.H30))) or 1
-        out.append({"type": "Feature", "geometry": mapping(p), "properties": {
-            "cells": cells, "trees": int(cells * per), "dT": round(float(r["dT"][min(iy, G.H30 - 1), min(ix, G.W30 - 1)]), 2)}})
-    out.sort(key=lambda f: -f["properties"]["trees"])
+    for g, v in rf.shapes(cls, mask=cls > 0, transform=G.T30, connectivity=4):
+        p = shape(g); cells = int(round(p.area / cell)) or 1
+        out.append({"type": "Feature", "geometry": mapping(p), "properties": {"pri": int(v), "cells": cells, "trees": int(cells * per)}})
+    out.sort(key=lambda f: (-f["properties"]["pri"], -f["properties"]["cells"]))
     for i, f in enumerate(out):
         f["properties"]["rank"] = i + 1
     return {"type": "FeatureCollection", "features": out[:limit]}

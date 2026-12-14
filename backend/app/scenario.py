@@ -35,7 +35,9 @@ def predict_mono(P, ix, t2m=None):
 
 
 def plantable(P):
-    return (P[6] < 0.2) & (P[0] < 0.6) & ((P[4] + P[5] + P[2]) > 0.3)
+    """Yalniz gercekten bos yerler: cipLak, cim, calilik. Yapilasmis, su, mevcut agac ve tarim disarida."""
+    open_ = P[5] + P[2] + P[1]
+    return (P[4] < 0.5) & (P[6] < 0.1) & (P[0] < 0.35) & (P[3] < 0.5) & (open_ > 0.3)
 
 
 def run(budget=None, trees=None, mode="tree", assumptions=None, rounds=5, year=2025, area=""):
@@ -57,6 +59,7 @@ def run(budget=None, trees=None, mode="tree", assumptions=None, rounds=5, year=2
     excess = np.clip(base_pred - np.nanpercentile(base_pred, 25), 0.1, None)
     P, ix = P0.copy(), {k: v.copy() for k, v in ix0.items()}
     chosen = np.zeros((G.H30, G.W30), np.int8)
+    score0 = np.full((G.H30, G.W30), -1.0, np.float32)
     per_round = int(np.ceil(n_int / rounds))
     for r in range(rounds):
         k = min(per_round, n_int - int(chosen.sum()))
@@ -68,6 +71,8 @@ def run(budget=None, trees=None, mode="tree", assumptions=None, rounds=5, year=2
         # kendi serinlemesi: komsuluk ozellikleri sabit tutulur (hizli, bagimsiz tahmin)
         own = np.clip(cur - predict_mono(P2, ix2), 0, None)
         score = np.where(cand, own * expo * excess, -1)
+        if r == 0:
+            score0 = score.copy()
         order = np.argsort(score.ravel())[::-1][:k]
         sel = np.zeros(G.H30 * G.W30, bool); sel[order] = True; sel = sel.reshape(G.H30, G.W30) & (score > 0)
         chosen[sel] = 1
@@ -100,7 +105,7 @@ def run(budget=None, trees=None, mode="tree", assumptions=None, rounds=5, year=2
         k["delta_vs_bau2030"] = k["scen2030_mean"] - k["bau2030_mean"]
     except Exception:
         pass
-    return {"kpi": k, "dT": dT, "chosen": chosen, "assumptions": A}
+    return {"kpi": k, "dT": dT, "chosen": chosen, "assumptions": A, "score0": score0, "n_int": n_int}
 
 
 def jaccard_stability(seeds=(1, 2, 3), **kw):
