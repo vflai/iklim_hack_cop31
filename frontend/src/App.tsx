@@ -260,8 +260,8 @@ export default function App() {
     ;['plant-fill', 'plant-line'].forEach(i => m.getLayer(i) && m.removeLayer(i)); if (m.getSource('plant')) m.removeSource('plant')
     if (!scen?.sites) return
     m.addSource('plant', { type: 'geojson', data: scen.sites })
-    m.addLayer({ id: 'plant-fill', type: 'fill', source: 'plant', paint: { 'fill-color': '#047857', 'fill-opacity': 0.82 } })
-    m.addLayer({ id: 'plant-line', type: 'line', source: 'plant', paint: { 'line-color': '#ffffff', 'line-width': 1.1 } })
+    m.addLayer({ id: 'plant-fill', type: 'fill', source: 'plant', paint: { 'fill-color': ['match', ['get', 'pri'], 3, '#065f46', 2, '#16a34a', '#86efac'], 'fill-opacity': 0.88 } })
+    m.addLayer({ id: 'plant-line', type: 'line', source: 'plant', paint: { 'line-color': '#ffffff', 'line-width': 0.8 } })
   }, [scen, mapReady, tick])
 
   const refreshRegions = () => j('/api/regions').then(setRegions).catch(() => {})
@@ -486,8 +486,8 @@ export default function App() {
         const lg = pal ? { palette: pal, min: tmode === 'day' ? (dayLayer === 'd_ndvi' ? '-0,1' : dinfo?.lo ?? '') : legend.min, max: tmode === 'day' ? (dayLayer === 'd_ndvi' ? '0,8' : dinfo?.hi ?? '') : legend.max, label: lbl } : null
         const when = tmode === 'day' ? `${fmtDay(day)} tarihli uydu görüntüsü` : `${year} yaz ortalaması`
         const info = ['Konu: ' + lbl, 'Zaman: ' + when, 'Kaynak: Sentinel-2 L2A, Landsat 8/9 (Copernicus CDSE)', 'Çözünürlük: 10 m görsel, 30 m analiz', 'Koordinat sistemi: WGS 84, Web Mercator (EPSG:3857)', 'Altlık: © OpenStreetMap, © CARTO'].join('\n')
-        const notes = scen?.sites ? `Ağaç dikim analizi: ${scen.kpi.trees.toLocaleString('tr-TR')} ağaç, ortalama serinleme ${fmt(scen.kpi.mean_dT, 1)} °C, tahmini maliyet ${fmt(scen.kpi.cost_try / 1e6, 1)} M₺. Alanlar ısı fazlası, nüfus ve 65+ yoğunluğuna göre sıralanmıştır; yapılaşma baskısı olan hücreler dışlanmıştır.` : 'Isı değerleri uydu yüzey sıcaklığıdır, hava sıcaklığı değildir. Tahmin ve senaryo sonuçları belirsizlik içerir.'
-        return <MapExport map={map.current} onClose={() => setExporting(false)} ctx={{ title: place + ': ' + lbl, subtitle: when + ' · Kentsel ısı analizi', info, notes, legend: lg, legendOn: !!lg, fit: bb ? [bb[0][0], bb[0][1], bb[1][0], bb[1][1]] : null, district, hasSites: !!scen?.sites, vecs: VECS.filter(([k]) => vec.includes(k)).map(([, l, c]) => [l, c]) }} />
+        const notes = scen?.sites ? `Ağaç dikim analizi: ${scen.kpi.trees.toLocaleString('tr-TR')} ağaç, ortalama serinleme ${fmt(scen.kpi.mean_dT, 1)} °C, tahmini maliyet ${fmt(scen.kpi.cost_try / 1e6, 1)} M₺. Yalnızca boş (çıplak, çim, çalılık) alanlar değerlendirilmiştir; yapılaşmış, su, mevcut ağaçlı ve tarım alanları ile 2030'a kadar yapılaşma baskısı olan hücreler dışlanmıştır. Öncelik; ısı fazlası, nüfus ve 65+ yoğunluğuna göre belirlenmiştir.` : 'Isı değerleri uydu yüzey sıcaklığıdır, hava sıcaklığı değildir. Tahmin ve senaryo sonuçları belirsizlik içerir.'
+        return <MapExport map={map.current} onClose={() => setExporting(false)} ctx={{ title: place + ': ' + lbl, subtitle: when + ' · Kentsel ısı analizi', info, notes, legend: lg, legendOn: !!lg, focus: f ? f.geometry : null, fit: bb ? [bb[0][0], bb[0][1], bb[1][0], bb[1][1]] : null, district, hasSites: !!scen?.sites, vecs: VECS.filter(([k]) => vec.includes(k)).map(([, l, c]) => [l, c]) }} />
       })()}
       {tmode === 'year' && legend?.palette && rArea && <div className="lg"><div className="lbl">{cat.flatMap(g => g.items).find((i: Any) => i.id === layer)?.label}</div>
         <div className="legend">{legend.palette.map((c: string) => <i key={c} style={{ background: c }} />)}</div>
