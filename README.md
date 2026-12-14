@@ -1,6 +1,6 @@
 # SerinKent
 
-İstanbul için kentsel ısı adası haritası ve ağaçlandırma senaryosu aracı. Veri kaynağı Copernicus: Sentinel-2, Landsat 8/9 (CDSE), ERA5-Land ve CMIP6. Pilot alan: Bağcılar, Esenler, Güngören ve Bahçelievler (yaklaşık 75 km²).
+İstanbul için kentsel ısı adası haritası ve ağaçlandırma senaryosu aracı. Veri kaynağı Copernicus: Sentinel-2, Landsat 8/9 (CDSE), ERA5-Land ve CMIP6. Hazır analiz alanı: Bağcılar, Esenler, Güngören ve Bahçelievler (62 mahalle). Arayüzden ilçe ve mahalle seçilir; harita seçilen bölgenin sınırına göre yüklenir.
 
 ## Neler var
 
@@ -34,6 +34,17 @@ cd backend
 ```
 
 Prefetch yaklaşık 45 istek ve 3.800 PU harcar. İstekler `data/cache/quota.json` içinde sayılır, bir çalıştırmada `MAX_REQUESTS_PER_RUN` (varsayılan 1500) aşılmaz.
+
+## Başka bir bölge
+
+Herhangi bir alan (en fazla 25 × 25 km) için veri indirip modelleri eğitmek:
+
+```powershell
+cd backend
+.venv\Scripts\python -m app.area --name kadikoy --bbox 29.00 40.97 29.08 41.01
+```
+
+Çıktı `data/areas/kadikoy` altına yazılır; komut sonunda sunucuyu o alanla açan satırı yazar. Alan büyüklüğüne göre Copernicus kotasından yaklaşık 40–400 PU/yıl harcar (9 yıl için 20–30 dk).
 
 ## Klasörler
 
