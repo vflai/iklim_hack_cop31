@@ -6,7 +6,7 @@ import { HEAT, HEAT_NAMES, fmt, j, setRegion, withRegion } from './api'
 
 type Any = any
 const SESSION = Date.now()
-const NAV: [string, string][] = [['Genel', '🗺'], ['Bölgeler', '◎'], ['Değişim', '◔'], ['Tahmin', '↗'], ['Senaryo', '🌳'], ['Mahalleler', '☰'], ['Rapor', '⇩']]
+const NAV: [string, string][] = [['Genel', '🗺'], ['Bölgeler', '◎'], ['Değişim', '◔'], ['Senaryo', '🌳'], ['Mahalleler', '☰'], ['Rapor', '⇩']]
 const VIEWS = ['Isı sınıfı', 'Kırılganlık', '3-30-300', 'Değişim', 'Kapalı']
 const VECS: [string, string, string][] = [['trees', 'Ağaç', '#22c55e'], ['green', 'Yeşil alan', '#a3e635'], ['moist', 'Nemli alan', '#38bdf8']]
 const pad = () => { const w = window.innerWidth; return { left: Math.min(470, w * 0.45), top: 60, right: 80, bottom: 150 } }
@@ -16,6 +16,7 @@ const bounds = (g: Any): [[number, number], [number, number]] => {
   const w = (x: Any) => { if (typeof x[0] === 'number') { a = Math.min(a, x[0]); c = Math.max(c, x[0]); b = Math.min(b, x[1]); d = Math.max(d, x[1]) } else x.forEach(w) }
   w(g.coordinates); return [[a, b], [c, d]]
 }
+const FEAT: Record<string, string> = { tree: 'Ağaç', shrub: 'Çalılık', grass: 'Çim', crop: 'Tarım', built: 'Yapılaşma', bare: 'Çıplak zemin', water: 'Su', ndvi: 'Bitki örtüsü', ndbi: 'Yapı yoğunluğu', ndwi: 'Nem / su', albedo: 'Yüzey yansıtması', dem: 'Yükseklik', slope: 'Eğim', water_dist: 'Suya uzaklık', tree90: 'Ağaç (90 m çevre)', built90: 'Yapı (90 m çevre)', tree270: 'Ağaç (270 m çevre)', built270: 'Yapı (270 m çevre)', t2m: 'Hava sıcaklığı' }
 const heatCol = (v: number, lo: number, hi: number) => HEAT[Math.max(0, Math.min(4, Math.floor((v - lo) / (hi - lo + 1e-9) * 5)))]
 
 function Kpi({ cls, label, val, unit, delta, sub }: Any) {
@@ -67,6 +68,8 @@ export default function App() {
   const [tourStep, setTourStep] = useState(0)
   const [scen, setScen] = useState<Any>(null)
   const [exporting, setExporting] = useState(false)
+  const [now, setNow] = useState<Any>(null)
+  const picked = useRef(false)
   const [scenBusy, setScenBusy] = useState(false)
   const [budget, setBudget] = useState(10)
   const [mode, setMode] = useState('tree')
@@ -77,8 +80,8 @@ export default function App() {
   const [vec, setVec] = useState<string[]>(['trees'])
   const [mapReady, setMapReady] = useState(false)
   const [tick, setTick] = useState(0)
-  const [tmode, setTmode] = useState<'year' | 'day'>('year')
-  const [dayLayer, setDayLayer] = useState('d_truecolor')
+  const [tmode, setTmode] = useState<'year' | 'day'>('day')
+  const [dayLayer, setDayLayer] = useState('d_thermal')
   const [day, setDay] = useState(new Date().toISOString().slice(0, 10))
   const [dates, setDates] = useState<Any>(null)
   const [dinfo, setDinfo] = useState<Any>(null)
@@ -107,7 +110,7 @@ export default function App() {
 
   useEffect(() => {
     if (!region) j('/api/status').then(setSt).catch(() => flash('Sunucuya ulaşılamadı'))
-    j('/api/layers').then(setCat).catch(() => {})
+    j('/api/layers').then((c: Any[]) => setCat(c.map(g => ({ ...g, items: g.items.filter((i: Any) => !/^fc_|^growth/.test(i.id)) })).filter(g => g.items.length))).catch(() => {})
     j('/api/areas').then(d => setAreas(d.districts)).catch(() => {})
     j('/api/boundaries').then(setBnd).catch(() => {})
     if (!region) fetch('/api/areas').then(r => r.json()).then(d => setPilotNames(d.districts.map((x: Any) => x.name))).catch(() => {})
@@ -121,7 +124,7 @@ export default function App() {
     const k = st?.maptiler
     const dark = k ? `https://api.maptiler.com/maps/dataviz-light/256/{z}/{x}/{y}.png?key=${k}` : 'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png'
     const sat = k ? `https://api.maptiler.com/maps/hybrid/256/{z}/{x}/{y}.jpg?key=${k}` : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-    return { version: 8 as const, sources: { dark: { type: 'raster', tiles: [dark], tileSize: 256, attribution: '© MapTiler © OpenStreetMap © CARTO' }, sat: { type: 'raster', tiles: [sat], tileSize: 256, attribution: '© MapTiler © Esri' } },
+    return { version: 8 as const, sources: { dark: { type: 'raster', tiles: [dark], tileSize: 256, attribution: '© MapTiler © OpenStreetMap © CARTO' }, sat: { type: 'raster', tiles: [sat], tileSize: 256, maxzoom: 19, attribution: '© MapTiler © Esri' } },
       layers: [{ id: 'dark', type: 'raster', source: 'dark' }, { id: 'sat', type: 'raster', source: 'sat', layout: { visibility: 'none' } }] }
   }, [st?.maptiler])
 
@@ -144,7 +147,7 @@ export default function App() {
 
   useEffect(() => {
     if (!st || !mapEl.current || map.current) return
-    const m = new maplibregl.Map({ container: mapEl.current, style: baseStyle as Any, center: [28.85, 41.03], zoom: 11.6, minZoom: 8, maxZoom: 18, attributionControl: { compact: true } })
+    const m = new maplibregl.Map({ container: mapEl.current, style: baseStyle as Any, center: [28.85, 41.03], zoom: 11.6, minZoom: 8, maxZoom: 19.5, attributionControl: { compact: true } })
     map.current = m
     m.on('style.load', () => setMapReady(true))
     m.on('click', onMapClick)
@@ -212,8 +215,10 @@ export default function App() {
     }
     if (m.getStyle()) go(); else m.once('style.load', go)
   }
-  useEffect(() => { if (mapReady) setRaster(map.current, tmode === 'day' ? dayLayer : layer, tmode === 'day' ? day : year, yearB, rArea) }, [layer, year, yearB, rArea, mapReady, scen, tmode, dayLayer, day, region])
-  useEffect(() => { if (tmode === 'day' && !dates) j('/api/daily/dates').then(d => { setDates(d); if (d.latest?.s2) setDay(d.latest.s2) }).catch(() => flash('Günlük veri listesi alınamadı')) }, [tmode])
+  useEffect(() => { if (mapReady) setRaster(map.current, tmode === 'day' ? dayLayer : layer, tmode === 'day' ? day : year, yearB, tmode === 'day' && dayLayer === 'hires' ? '' : rArea) }, [layer, year, yearB, rArea, mapReady, scen, tmode, dayLayer, day, region])
+  useEffect(() => { if (tmode === 'day' && !dates) j('/api/daily/dates').then(setDates).catch(() => flash('Günlük veri listesi alınamadı')) }, [tmode])
+  useEffect(() => { if (dates?.latest && !picked.current) { const d = dates.latest[dayLayer === 'd_thermal' ? 'l8' : 's2']; if (d) setDay(d) } }, [dates, dayLayer])
+  useEffect(() => { setNow(null); if (!rArea || !dates?.latest?.l8) return; j(`/api/daily/stats?layer=d_thermal&date=${dates.latest.l8}&area=${encodeURIComponent(rArea)}`).then(setNow).catch(() => {}) }, [rArea, dates, region])
   useEffect(() => { if (tmode !== 'day' || !rArea) return; setDinfo({ loading: true }); j(`/api/daily/info?layer=${dayLayer}&date=${day}`).then(setDinfo).catch(() => { setDinfo(null); flash('Bu tarih için görüntü alınamadı') }) }, [tmode, dayLayer, day, rArea])
   useEffect(() => { if (map.current?.getLayer('lyr')) map.current.setPaintProperty('lyr', 'raster-opacity', opacity) }, [opacity])
 
@@ -246,7 +251,7 @@ export default function App() {
 
   useEffect(() => {
     if (!play) return
-    const t = setInterval(() => setYear(y => { if (y >= 2030) { setPlay(false); return 2017 } return y + 1 }), 900)
+    const t = setInterval(() => setYear(y => { if (y >= 2025) { setPlay(false); return 2017 } return y + 1 }), 900)
     return () => clearInterval(t)
   }, [play])
 
@@ -260,8 +265,7 @@ export default function App() {
     ;['plant-fill', 'plant-line'].forEach(i => m.getLayer(i) && m.removeLayer(i)); if (m.getSource('plant')) m.removeSource('plant')
     if (!scen?.sites) return
     m.addSource('plant', { type: 'geojson', data: scen.sites })
-    m.addLayer({ id: 'plant-fill', type: 'fill', source: 'plant', paint: { 'fill-color': ['match', ['get', 'pri'], 3, '#065f46', 2, '#16a34a', '#86efac'], 'fill-opacity': 0.88 } })
-    m.addLayer({ id: 'plant-line', type: 'line', source: 'plant', paint: { 'line-color': '#ffffff', 'line-width': 0.8 } })
+    m.addLayer({ id: 'plant-fill', type: 'circle', source: 'plant', paint: { 'circle-color': ['match', ['get', 'pri'], 3, '#065f46', 2, '#22c55e', '#bbf7d0'], 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 5, 15, 11, 18, 20], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5, 'circle-opacity': 0.95 } })
   }, [scen, mapReady, tick])
 
   const refreshRegions = () => j('/api/regions').then(setRegions).catch(() => {})
@@ -403,27 +407,27 @@ export default function App() {
             {tab === 'Genel' && <>
               <div className="kpis">
                 <Kpi cls="k1" label="Yüzey sıcaklığı" val={fmt(sum.lst)} unit="°C" delta={sum.change} sub="2017'ye göre" />
-                <Kpi cls="k2" label="2030 tahmini" val={fmt(sum.forecast?.['2030']?.[1])} unit="°C" delta={(sum.forecast?.['2030']?.[1] ?? 0) - sum.lst} sub="2025'e göre" />
+                <Kpi cls="k2" label="Son termal görüntü" val={now ? fmt(now.mean, 1) : '–'} unit="°C" sub={now ? `${fmtDay(now.date)} · alanın %${fmt(now.hot_pct, 0)}'i sıcak çeyrekte` : rArea ? 'alınıyor…' : 'ilçe seç'} />
                 <Kpi cls="k3" label="Ağaç örtüsü" val={fmt(sum.tree_frac * 100)} unit="%" sub="10 m segmentasyon" />
                 <Kpi cls="k3" label="Yapılaşma" val={fmt(sum.built_frac * 100, 0)} unit="%" sub="arazi örtüsü modeli" />
               </div>
               <div className="card">
                 <div className="ctitle">Isı sınıfı dağılımı</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <div style={{ width: 170, height: 170, position: 'relative' }}><ResponsiveContainer><PieChart><Pie data={sum.classes} dataKey="pct" innerRadius={52} outerRadius={78} paddingAngle={2} stroke="none" cornerRadius={4}>{sum.classes.map((c: Any) => <Cell key={c.cls} fill={HEAT[c.cls]} />)}</Pie></PieChart></ResponsiveContainer>
+                  <div style={{ width: 130, height: 130, flex: 'none', position: 'relative' }}><ResponsiveContainer><PieChart><Pie data={sum.classes} dataKey="pct" innerRadius={40} outerRadius={60} paddingAngle={2} stroke="none" cornerRadius={4}>{sum.classes.map((c: Any) => <Cell key={c.cls} fill={HEAT[c.cls]} />)}</Pie></PieChart></ResponsiveContainer>
                     <div className="donut"><b>%{fmt(sum.classes.filter((c: Any) => c.cls >= 3).reduce((a: number, c: Any) => a + c.pct, 0), 0)}</b><span>sıcak alan</span></div></div>
-                  <div style={{ flex: 1 }}>{sum.classes.map((c: Any) => <div className="row" key={c.cls} style={{ padding: '3px 0', fontSize: 14 }}><i className="dot" style={{ background: HEAT[c.cls] }} /><span style={{ flex: 1 }}>{HEAT_NAMES[c.cls]}</span><b>%{fmt(c.pct, 0)}</b></div>)}</div></div></div>
+                  <div style={{ flex: 1 }}>{sum.classes.map((c: Any) => <div className="row" key={c.cls} style={{ padding: '3px 0', fontSize: 14 }}><i className="dot" style={{ background: HEAT[c.cls] }} /><span style={{ flex: 1 }}>{HEAT_NAMES[c.cls]}<small className="lbl" style={{ display: 'block', lineHeight: 1.1 }}>{c.lo == null ? `<${c.hi}` : c.hi == null ? `>${c.lo}` : `${c.lo}–${c.hi}`}°</small></span><b>%{fmt(c.pct, 0)}</b></div>)}</div></div><div className="lbl" style={{ marginTop: 6 }}>2025 yaz ortalaması, piksel payları</div></div>
               <div className="card">
-                <div className="ctitle">Sıcaklık geçmişi ve tahmin <span className="lbl">°C</span></div>
-                <div style={{ height: 150 }}><ResponsiveContainer><BarChart data={[...Object.entries(sum.series ?? {}).map(([y, v]) => ({ y, v, f: 0 })), ...Object.entries(sum.forecast ?? {}).filter(([y]) => +y > 2025).map(([y, v]: Any) => ({ y, v: v[1], f: 1 }))]} margin={{ top: 8, right: 0, left: -28, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(0,0,0,.08)" /><XAxis dataKey="y" fontSize={11} tickLine={false} axisLine={false} stroke="#6b7280" /><YAxis domain={['dataMin - 1', 'dataMax + 0.5']} fontSize={11} tickLine={false} axisLine={false} stroke="#6b7280" tickFormatter={(v: number) => v.toFixed(0)} />
+                <div className="ctitle">Yaz sıcaklığı 2017–2025 <span className="lbl">°C</span></div>
+                <div style={{ height: 150 }}><ResponsiveContainer><BarChart data={Object.entries(sum.series ?? {}).map(([y, v]) => ({ y, v, f: 0 }))} margin={{ top: 8, right: 4, left: 0, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(0,0,0,.08)" /><XAxis dataKey="y" fontSize={11} tickLine={false} axisLine={false} stroke="#6b7280" /><YAxis domain={['dataMin - 1', 'dataMax + 0.5']} width={34} fontSize={11} tickLine={false} axisLine={false} stroke="#6b7280" tickFormatter={(v: number) => v.toFixed(0)} />
                   <RTip cursor={{ fill: 'rgba(0,0,0,.04)' }} formatter={(v: Any) => fmt(v) + ' °C'} />
-                  <Bar dataKey="v" radius={[8, 8, 8, 8]}>{[...Object.keys(sum.series ?? {}), ...Object.keys(sum.forecast ?? {}).filter(y => +y > 2025)].map(y => <Cell key={y} fill={+y === year ? '#111827' : +y > 2025 ? '#86efac' : '#d4d9d6'} />)}</Bar></BarChart></ResponsiveContainer></div></div>
+                  <Bar dataKey="v" radius={[8, 8, 8, 8]}>{Object.keys(sum.series ?? {}).map(y => <Cell key={y} fill={+y === year ? '#111827' : '#c9d3cc'} />)}</Bar></BarChart></ResponsiveContainer></div></div>
               <div className="card">
-                <div className="ctitle">Mahalle ısı takvimi <span className="lbl">en sıcak 8</span></div>
+                <div className="ctitle">Mahalle ısı takvimi <span className="lbl">en sıcak 8 · °C</span></div>
                 {(() => { const rows = (nb?.features ?? []).filter((f: Any) => !district || f.properties.district === district).sort((a: Any, b: Any) => a.properties.rank - b.properties.rank).slice(0, 8); const yrs = Object.keys(rows[0]?.properties.series ?? {}); const all = rows.flatMap((f: Any) => Object.values(f.properties.series ?? {}) as number[]); const lo = Math.min(...all), hi = Math.max(...all)
-                  return <div className="hgrid" style={{ gridTemplateColumns: `92px repeat(${yrs.length}, 1fr)` }}>{rows.map((f: Any) => [<span key={f.properties.id + 'n'} className="hn" onClick={() => { setNbSel(f.properties.id) }}>{f.properties.name}</span>, ...yrs.map(y => { const v = f.properties.series[y]; const t = (v - lo) / (hi - lo + 1e-6); return <i key={f.properties.id + y} title={`${y}: ${fmt(v)} °C`} style={{ background: `hsl(${95 - t * 80} ${60 + t * 20}% ${86 - t * 38}%)` }} /> })])}
-                    <span />{yrs.map(y => <small key={y}>{y.slice(2)}</small>)}</div> })()}</div>
+                  return <div className="hgrid" style={{ gridTemplateColumns: `92px repeat(${yrs.length}, 1fr)` }}>{rows.map((f: Any) => [<span key={f.properties.id + 'n'} className="hn" onClick={() => { setNbSel(f.properties.id) }}>{f.properties.name}</span>, ...yrs.map(y => { const v = f.properties.series[y]; const t = (v - lo) / (hi - lo + 1e-6); return <i key={f.properties.id + y} title={`${y}: ${fmt(v)} °C`} style={{ background: `hsl(${95 - t * 80} ${60 + t * 20}% ${86 - t * 38}%)` }}>{Math.round(v)}</i> })])}
+                    <span />{yrs.map(y => <small key={y}>{y.slice(2)}</small>)}</div> })()}<div className="lbl" style={{ marginTop: 6 }}>Sütunlar: 2017–2025 yaz ortalaması. Koyu turuncu daha sıcak.</div></div>
               <div className="lbl" style={{ margin: '4px 2px 6px' }}>Segmentler (seçili alanda)</div>
               <div className="chips">{VECS.map(([k, l, c]) => <button key={k} className={'chip' + (vec.includes(k) ? ' on' : '')} style={vec.includes(k) ? { background: c, color: '#fff' } : {}} onClick={() => setVec(vec.includes(k) ? vec.filter(x => x !== k) : [...vec, k])}>{l}</button>)}</div>
               {te && <div className="card" style={{ marginTop: 12 }}>
@@ -461,7 +465,7 @@ export default function App() {
                   <div className="lbl">{r.trees.toLocaleString('tr-TR')} ağaç · {fmt(r.dT, 1)} °C · {r.pop.toLocaleString('tr-TR')} kişi</div>
                   <div className="why"><span>+{fmt(r.excess, 1)} °C sıcak</span><span>%{fmt(r.tree_pct, 0)} ağaç</span><span>{r.pop65.toLocaleString('tr-TR')} yaşlı</span></div></div></div>)}
                 <details><summary>Tüm göstergeler</summary>{[['Su', Math.round(scen.kpi.water_m3_year).toLocaleString('tr-TR') + ' m³/yıl'], ['Kişi·°C', Math.round(scen.kpi.person_degC).toLocaleString('tr-TR')], ['65+ ağırlıklı', Math.round(scen.kpi.person_degC_65w).toLocaleString('tr-TR')],
-                  ['Kişi·°C / 1M ₺', Math.round(scen.kpi.person_degC_per_1M_try).toLocaleString('tr-TR')], ['2030 BAU farkı', fmt(scen.kpi.delta_vs_bau2030, 2) + ' °C']].map(([a, b]) => <div className="kpi" key={a}><span>{a}</span><b>{b}</b></div>)}</details></div>}</>}
+                  ['Kişi·°C / 1M ₺', Math.round(scen.kpi.person_degC_per_1M_try).toLocaleString('tr-TR')]].map(([a, b]) => <div className="kpi" key={a}><span>{a}</span><b>{b}</b></div>)}</details></div>}</>}
             {tab === 'Mahalleler' && <div>
               {(nb?.features ?? []).filter((f: Any) => !district || f.properties.district === district).sort((a: Any, b: Any) => a.properties.rank - b.properties.rank).slice(0, 80).map((f: Any) => {
                 const p = f.properties; const s = Object.values(p.series ?? {}) as number[]; const lo = Math.min(...s), hi = Math.max(...s)
@@ -493,21 +497,21 @@ export default function App() {
         <div className="legend">{legend.palette.map((c: string) => <i key={c} style={{ background: c }} />)}</div>
         <div className="lbl" style={{ display: 'flex', justifyContent: 'space-between' }}><span>{legend.min}</span><span>{legend.max}</span></div></div>}
 
-      {tmode === 'day' && rArea && dayLayer !== 'd_truecolor' && <div className="lg"><div className="lbl">{dayLayer === 'd_ndvi' ? 'NDVI' : 'Yüzey sıcaklığı (°C)'}</div>
+      {tmode === 'day' && rArea && dayLayer !== 'd_truecolor' && dayLayer !== 'hires' && <div className="lg"><div className="lbl">{dayLayer === 'd_ndvi' ? 'NDVI' : 'Yüzey sıcaklığı (°C)'}</div>
         <div className="legend">{(dayLayer === 'd_ndvi' ? ['#a50026', '#f46d43', '#fee08b', '#d9ef8b', '#66bd63', '#1a9850', '#006837'] : ['#30123b', '#4662d8', '#36aaf9', '#1ae4b6', '#a4fc3c', '#faba39', '#e4460a', '#7a0403']).map(c => <i key={c} style={{ background: c }} />)}</div>
         <div className="lbl" style={{ display: 'flex', justifyContent: 'space-between' }}><span>{dayLayer === 'd_ndvi' ? '-0,1' : fmt(dinfo?.lo, 0)}</span><span>{dayLayer === 'd_ndvi' ? '0,8' : fmt(dinfo?.hi, 0)}</span></div></div>}
       <div className="time">
         {tmode === 'year' ? <>
           <div className="top"><button className="chip" onClick={() => setPlay(!play)}>{play ? '■' : '▶'}</button><span className="yr">{year}</span>{tchip(yt(year))}<div className="seg"><button className={(tmode as string) === 'year' ? 'on' : ''} onClick={() => setTmode('year')}>Yıllık</button><button className={(tmode as string) === 'day' ? 'on' : ''} onClick={() => setTmode('day')}>Günlük</button></div></div>
-          <input type="range" min={2017} max={2030} value={year} onChange={e => setYear(+e.target.value)} />
-          <div className="ticks"><span>2017</span><span>2021</span><span>2025</span><span>2030</span></div></> : <>
+          <input type="range" min={2017} max={2025} value={year} onChange={e => setYear(+e.target.value)} />
+          <div className="ticks"><span>2017</span><span>2021</span><span>2025</span></div></> : <>
           <div className="top">
             <button className="datebtn" onClick={() => setCalOpen(!calOpen)}>📅 {fmtDay(day)}</button>
             <button className="chip" onClick={() => { const l = dayLayer === 'd_thermal' ? dates?.latest?.l8 : dates?.latest?.s2; if (l) setDay(l) }}>Son veri</button>
             <button className="chip" onClick={() => setDay(new Date().toISOString().slice(0, 10))}>Bugün</button><div className="seg"><button className={(tmode as string) === 'year' ? 'on' : ''} onClick={() => setTmode('year')}>Yıllık</button><button className={(tmode as string) === 'day' ? 'on' : ''} onClick={() => setTmode('day')}>Günlük</button></div></div>
-          <div className="chips" style={{ gap: 5 }}>{[['d_truecolor', 'Gerçek renk'], ['d_ndvi', 'NDVI'], ['d_thermal', 'Termal']].map(([k, l]) => <button key={k} className={'chip sm' + (dayLayer === k ? ' on' : '')} onClick={() => setDayLayer(k)}>{l}</button>)}
-            <span className="lbl" style={{ marginLeft: 'auto', alignSelf: 'center' }}>{!rArea ? 'Bir ilçe seç' : dinfo?.loading ? 'Görüntü alınıyor…' : dinfo ? `${fmtDay(dinfo.date)} · ${dinfo.sensor}${dinfo.age_days ? ` · ${dinfo.age_days} gün önce` : ''}` : ''}</span></div>
-          {calOpen && <DatePicker value={day} dates={dates} max={new Date().toISOString().slice(0, 10)} onPick={(d: string) => { setDay(d); setCalOpen(false) }} />}</>}
+          <div className="chips" style={{ gap: 5 }}>{[['d_thermal', 'Termal'], ['d_ndvi', 'NDVI'], ['d_truecolor', 'Gerçek renk'], ['hires', 'Yüksek çöz.']].map(([k, l]) => <button key={k} className={'chip sm' + (dayLayer === k ? ' on' : '')} onClick={() => { setDayLayer(k); picked.current = false; if (k === 'hires') setSatellite(true) }}>{l}</button>)}
+            <span className="lbl" style={{ marginLeft: 'auto', alignSelf: 'center' }}>{dayLayer === 'hires' ? 'Esri World Imagery (yüksek çözünürlük)' : !rArea ? 'Bir ilçe seç' : dinfo?.loading ? 'Görüntü alınıyor…' : dinfo ? `${fmtDay(dinfo.date)} · ${dinfo.sensor}${dinfo.age_days ? ` · ${dinfo.age_days} gün önce` : ''}` : ''}</span></div>
+          {calOpen && <DatePicker value={day} dates={dates} max={new Date().toISOString().slice(0, 10)} onPick={(d: string) => { picked.current = true; setDay(d); setCalOpen(false) }} />}</>}
       </div>
       <div className="powered"><span>powered by</span><img src="/vflai_logo.png" alt="VFLAI" /></div>
 
@@ -515,17 +519,22 @@ export default function App() {
         ? `${tip.p.name}\n${tip.p.w_km} × ${tip.p.h_km} km\nTıkla: otomatik analiz`
         : tip.dist
         ? [['İlçe', tip.p.name], ['Yüzey Sıc.', `${fmt(tip.p.lst)} °C`], ['Mahalle', tip.p.n], ['Nüfus', Math.round(tip.p.pop).toLocaleString('tr-TR')]].map(([a, b]) => `${String(a).padEnd(12, '.')} ${b}`).join('\n')
-        : (() => { const p = tip.p; const fc = JSON.parse(p.fc || '{}')['2030'] ?? []; return [['Mahalle', p.name], ['Yüzey Sıc.', `${fmt(p.lst)} °C`], ['2030 Tahmin', `${fmt(fc[1])} [${fmt(fc[0])}–${fmt(fc[2])}]`], ['Ağaç', `%${fmt(p.tree_frac * 100)}`], ['Sıra', `${p.rank} / ${p.n}`]].map(([a, b]) => `${String(a).padEnd(12, '.')} ${b}`).join('\n') })()}</div>}
+        : (() => { const p = tip.p; return [['Mahalle', p.name], ['Yüzey Sıc.', `${fmt(p.lst)} °C`], ['Ağaç', `%${fmt(p.tree_frac * 100)}`], ['Sıra', `${p.rank} / ${p.n}`]].map(([a, b]) => `${String(a).padEnd(12, '.')} ${b}`).join('\n') })()}</div>}
 
       {pt && <div className="pop">
         <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: 18 }}><span>{pt.nb?.name ?? 'Nokta'}</span><button className="chip" onClick={() => setPt(null)}>×</button></div>
         {pt.loading ? <><div className="skel" /><div className="skel" /></> : <>
-          <div style={{ height: 170 }}><ResponsiveContainer><ComposedChart data={pt.series.map((s: Any) => ({ ...s, obs: s.type === 'obs' ? s.lst : null, ml: s.type === 'ml' ? s.lst : null, fc: s.type === 'fc' || s.year === 2025 ? s.lst : null, band: s.type === 'fc' ? [s.lo, s.hi] : null }))}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#333" /><XAxis dataKey="year" fontSize={11} stroke="#9aa0ab" /><YAxis domain={['auto', 'auto']} fontSize={11} width={30} stroke="#9aa0ab" /><RTip contentStyle={{ background: '#1e1f24', border: 0 }} />
-            <Area dataKey="band" stroke="none" fill="#9ca3af" fillOpacity={0.3} /><Line dataKey="obs" stroke="#f3f4f6" strokeWidth={2} dot name="Gözlem" connectNulls /><Line dataKey="ml" stroke="#9ca3af" strokeDasharray="2 3" dot name="ML" />
-            <Line dataKey="fc" stroke="#f87171" strokeDasharray="6 4" dot={false} name="Tahmin" />{pt.series.some((s: Any) => s.scenario != null) && <Line dataKey="scenario" stroke="#4ade80" strokeDasharray="6 4" dot={false} name="Ağaçlandırma" />}</ComposedChart></ResponsiveContainer></div>
-          <div className="lbl" style={{ margin: '8px 0 2px' }}>Neden sıcak?</div>
-          {pt.shap?.slice(0, 6).map((s: Any) => <div className="row" key={s.feature} style={{ padding: '3px 0' }}><span style={{ width: 90, fontSize: 14 }}>{s.feature}</span>
+          <div className="lbl" style={{ margin: '4px 0 2px' }}>Yaz yüzey sıcaklığı (°C)</div>
+          <div style={{ height: 170 }}><ResponsiveContainer><ComposedChart data={pt.series.filter((s: Any) => s.year <= 2025 && s.type !== 'fc').map((s: Any) => ({ year: s.year, obs: s.type === 'obs' ? s.lst : null, ml: s.type === 'ml' ? s.lst : null, all: s.lst, scenario: s.scenario }))} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(0,0,0,.1)" /><XAxis dataKey="year" fontSize={11.5} tickLine={false} axisLine={false} stroke="#6b7280" /><YAxis domain={['dataMin - 1', 'dataMax + 1']} fontSize={11.5} width={34} tickLine={false} axisLine={false} stroke="#6b7280" tickFormatter={(v: number) => v.toFixed(0)} />
+            <RTip contentStyle={{ background: '#fff', border: '1px solid rgba(0,0,0,.08)', borderRadius: 12 }} formatter={(v: Any) => fmt(v) + ' °C'} />
+            <Line dataKey="all" stroke="#f97316" strokeWidth={2.5} dot={false} name="Sıcaklık" connectNulls />
+            <Line dataKey="obs" stroke="none" dot={{ r: 4.5, fill: '#111827', stroke: '#fff', strokeWidth: 2 }} name="Uydu gözlemi" isAnimationActive={false} />
+            <Line dataKey="ml" stroke="none" dot={{ r: 4, fill: '#fff', stroke: '#6b7280', strokeWidth: 2 }} name="Model ile tamamlanan" isAnimationActive={false} />
+            {pt.series.some((s: Any) => s.scenario != null) && <Line dataKey="scenario" stroke="#16a34a" strokeDasharray="6 4" dot={false} name="Ağaçlandırma" />}</ComposedChart></ResponsiveContainer></div>
+          <div className="lbl" style={{ display: 'flex', gap: 14 }}><span>● uydu gözlemi</span><span>○ model ile tamamlanan</span></div>
+          <div className="lbl" style={{ margin: '8px 0 2px' }}>Bu nokta neden sıcak?</div>
+          {pt.shap?.slice(0, 6).map((s: Any) => <div className="row" key={s.feature} style={{ padding: '3px 0' }}><span style={{ width: 132, fontSize: 14 }}>{FEAT[s.feature] ?? s.feature}</span>
             <div className="bar"><i style={{ width: Math.min(100, Math.abs(s.contrib) * 25) + '%', background: s.contrib > 0 ? '#f87171' : '#4ade80' }} /></div><b style={{ width: 50, textAlign: 'right', fontSize: 14 }}>{s.contrib > 0 ? '+' : ''}{fmt(s.contrib, 1)}</b></div>)}</>}
       </div>}
 
