@@ -47,6 +47,28 @@ def districts():
     return out
 
 
+def boundaries():
+    """39 ilcenin sadelestirilmis siniri (haritada tum Istanbul icin)."""
+    f = C.CACHE / "ist_boundaries.geojson"
+    if f.exists():
+        return json.loads(f.read_text(encoding="utf-8"))
+    from .open_data import _rel_to_geojson
+    from shapely.geometry import shape, mapping
+    ds = {d["id"]: d for d in districts()}
+    els = _op('[out:json][timeout:170];area["ISO3166-2"="TR-34"]->.a;rel(area.a)["boundary"="administrative"]["admin_level"="6"];out geom;', timeout=200)["elements"]
+    feats = []
+    for ft in _rel_to_geojson(els)["features"]:
+        rid = ft["properties"].get("id") or ft["properties"].get("rel")
+        g = shape(ft["geometry"]).simplify(0.0004)
+        nm = ft["properties"].get("name", "")
+        d = next((x for x in ds.values() if x["name"] == nm), None)
+        if d:
+            feats.append({"type": "Feature", "geometry": mapping(g), "properties": {**{k: d[k] for k in ("id", "name", "w_km", "h_km", "est_pu")}, "bbox": d["bbox"]}})
+    gj = {"type": "FeatureCollection", "features": feats}
+    f.write_text(json.dumps(gj), encoding="utf-8")
+    return gj
+
+
 def _meta_path(s):
     return AREAS / s / "meta.json"
 
@@ -67,11 +89,14 @@ def listing():
         m = json.loads(p.read_text(encoding="utf-8"))
         if m.get("state") in ("running", "queued") and not _alive(m["slug"]):
             m["state"] = "error"; m["step"] = "Yarım kaldı (sunucu yeniden başladı)"; _save(m["slug"], m)
+        m["progress"] = progress(m)
         out.append(m)
     return out
 
 
 _jobs = {}
+_procs = {}
+AUTO_PU = 5000          # bunun ustu ilceler onay ister
 
 
 def _alive(s):
@@ -79,12 +104,14 @@ def _alive(s):
     return bool(t and t.is_alive())
 
 
-def start(did, demo=False):
+def start(did, demo=False, force=False):
     d = next((x for x in districts() if x["id"] == did), None)
     if not d:
         raise KeyError("İlçe bulunamadı")
     if max(d["w_km"], d["h_km"]) > MAX_KM:
         raise ValueError(f"{d['name']} {max(d['w_km'], d['h_km']):.0f} km; bir seferde en fazla {MAX_KM:.0f} km analiz edilir")
+    if not demo and d["est_pu"] > AUTO_PU and not force:
+        raise ValueError(f"CONFIRM:{d['est_pu']}")
     s = slug(d["name"]) + ("-demo" if demo else "")
     m = get(s)
     if m and m["state"] in ("ready",) or _alive(s):
@@ -117,13 +144,42 @@ def _job(s):
                  ("Modeller eğitiliyor", ["-m", "app.train"])]
         for label, a in steps:
             _set(s, step=label)
-            r = subprocess.run([sys.executable, *a], env=env, cwd=C.ROOT / "backend", stdout=log, stderr=subprocess.STDOUT)
-            if r.returncode:
+            pr = subprocess.Popen([sys.executable, *a], env=env, cwd=C.ROOT / "backend", stdout=log, stderr=subprocess.STDOUT)
+            _procs[s] = pr; _set(s, step_t0=time.time())
+            pr.wait()
+            if (get(s) or {}).get("state") == "cancelled":
+                return
+            if pr.returncode:
                 raise RuntimeError(f"{label} başarısız (log: job.log)")
         _set(s, step="Sunucu hazırlanıyor"); ensure_child(s)
         _set(s, state="ready", step="Hazır", t1=time.time())
     except Exception as e:
         _set(s, state="error", step=str(e)[:160])
+
+
+def cancel(s):
+    m = get(s)
+    if not m or m["state"] not in ("running", "queued"):
+        return m
+    _set(s, state="cancelled", step="İptal edildi")
+    pr = _procs.get(s)
+    if pr and pr.poll() is None:
+        pr.terminate()
+    return get(s)
+
+
+def progress(m):
+    if m["state"] == "ready":
+        return 1.0
+    if m["state"] not in ("running", "queued"):
+        return 0.0
+    step = m.get("step", "")
+    if "indiriliyor" in step or "üretiliyor" in step:
+        n = len(list((AREAS / m["slug"] / "raw").glob("*.tif"))) if (AREAS / m["slug"] / "raw").exists() else 0
+        return min(0.55, 0.05 + n / 20 * 0.5)
+    if "eğitiliyor" in step:
+        return min(0.95, 0.6 + (time.time() - m.get("step_t0", time.time())) / 150 * 0.35)
+    return 0.03 if "sınırı" in step else 0.97
 
 
 def _free_port():

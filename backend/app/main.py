@@ -50,9 +50,24 @@ def regions_list():
 def regions_start(body: dict):
     from . import regions
     try:
-        return regions.start(int(body["id"]), bool(body.get("demo")))
+        return regions.start(int(body["id"]), bool(body.get("demo")), bool(body.get("force")))
     except (KeyError, ValueError) as e:
-        raise HTTPException(400, str(e))
+        raise HTTPException(409 if str(e).startswith("CONFIRM") else 400, str(e))
+
+
+@app.post("/api/regions/{slug}/cancel")
+def regions_cancel(slug: str):
+    from . import regions
+    return regions.cancel(slug)
+
+
+@app.get("/api/istanbul/boundaries")
+def ist_boundaries():
+    from . import regions
+    try:
+        return regions.boundaries()
+    except Exception as e:
+        raise HTTPException(502, str(e))
 
 
 @app.middleware("http")
