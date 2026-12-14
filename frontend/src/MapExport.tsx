@@ -58,7 +58,7 @@ export default function MapExport({ map, ctx, onClose }: { map: maplibregl.Map; 
   const [paper, setPaper] = useState('A4'); const [orient, setOrient] = useState<'landscape' | 'portrait'>('landscape')
   const [scaleSel, setScaleSel] = useState<string>('auto'); const [custom, setCustom] = useState(10000)
   const [base, setBase] = useState<'light' | 'sat'>('light')
-  const [fills, setFills] = useState(true); const [sites, setSites] = useState(true); const [vecs, setVecs] = useState(true)
+  const [focus, setFocus] = useState(!!ctx.focus); const [fills, setFills] = useState(!ctx.focus); const [sites, setSites] = useState(true); const [vecs, setVecs] = useState(true)
   const [show, setShow] = useState({ logos: true, grid: true, north: true, bar: true, legend: true, info: true, notes: true })
   const [title, setTitle] = useState(ctx.title); const [subtitle, setSubtitle] = useState(ctx.subtitle)
   const [infoTxt, setInfoTxt] = useState(ctx.info); const [notes, setNotes] = useState(ctx.notes)
@@ -86,7 +86,8 @@ export default function MapExport({ map, ctx, onClose }: { map: maplibregl.Map; 
     const lat = (b[1] + b[3]) / 2
     const ew = (b[2] - b[0]) * 111320 * Math.cos(lat * Math.PI / 180), eh = (b[3] - b[1]) * 110950
     const need = Math.max(ew / (mapMm.w / 1000), eh / (mapMm.h / 1000)) * 1.06
-    return SCALES.find(s => s >= need) ?? 250000
+    const st = need > 10000 ? 1000 : need > 3000 ? 500 : 100
+    return Math.min(250000, Math.ceil(need / st) * st)
   }
   const N = scaleSel === 'auto' ? autoScale() : scaleSel === 'custom' ? Math.max(500, custom) : +scaleSel
 
@@ -104,6 +105,15 @@ export default function MapExport({ map, ctx, onClose }: { map: maplibregl.Map; 
         const hide = l.id === 'ist-fill' || l.id === 'ist-line' || (l.id.endsWith('-fill') && !fills) || (l.id === 'plant-fill' && !sites) || (l.id === 'plant-line' && !sites) || (l.id.startsWith('v-') && !vecs)
         l.layout = { ...(l.layout || {}), visibility: hide ? 'none' : (l.id === 'dark' ? (base === 'light' ? 'visible' : 'none') : l.id === 'sat' ? (base === 'sat' ? 'visible' : 'none') : (l.layout?.visibility ?? 'visible')) }
       })
+      if (focus && ctx.focus) {
+        const g = ctx.focus; const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates
+        const world = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]]
+        style.sources.focus = { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [world, ...polys.map((p: Any) => p[0])] } } }
+        const at = style.layers.findIndex((l: Any) => l.id === 'lyr')
+        const idx = at >= 0 ? at + 1 : style.layers.findIndex((l: Any) => l.id === 'dist-fill')
+        style.layers.splice(idx < 0 ? 2 : idx, 0, { id: 'focus-mask', type: 'fill', source: 'focus', paint: { 'fill-color': '#ffffff', 'fill-opacity': 1 } })
+        style.layers.forEach((l: Any) => { if (l.id === 'city-line') l.layout.visibility = 'none'; if (l.id === 'dist-line' && ctx.district) l.filter = ['==', ['get', 'name'], ctx.district] })
+      }
       const mpp = N * 0.0254 / 96
       const zoom = Math.log2(78271.517 * Math.cos(center[1] * Math.PI / 180) / mpp)
       const m2 = new maplibregl.Map({ container: host, style, center, zoom, interactive: false, attributionControl: false, preserveDrawingBuffer: true, pixelRatio: DPI / 96, maxZoom: 24, minZoom: 0, fadeDuration: 0 } as Any)
@@ -124,7 +134,7 @@ export default function MapExport({ map, ctx, onClose }: { map: maplibregl.Map; 
       mapRes.current = { cv, lons, lats, ok: done }; setRendered(x => x + 1); setBusy(false)
     } catch (e) { console.error('export', e); setBusy(false) } }, 450)
     return () => { dead = true; clearTimeout(t) }
-  }, [paper, orient, N, center, base, fills, sites, vecs])
+  }, [paper, orient, N, center, base, fills, sites, vecs, focus])
 
   // sayfa kompozisyonu
   useEffect(() => {
@@ -166,11 +176,11 @@ export default function MapExport({ map, ctx, onClose }: { map: maplibregl.Map; 
       c.drawImage(R.cv, mm(mapMm.x), mm(mapMm.y), mm(mapMm.w), mm(mapMm.h))
       c.lineWidth = mm(0.3); c.strokeRect(mm(mapMm.x), mm(mapMm.y), mm(mapMm.w), mm(mapMm.h))
       if (show.grid) {
-        c.save(); c.beginPath(); c.rect(mm(mapMm.x), mm(mapMm.y), mm(mapMm.w), mm(mapMm.h)); c.clip()
-        c.strokeStyle = 'rgba(0,0,0,.35)'; c.lineWidth = mm(0.1); c.setLineDash([mm(1), mm(1)])
-        R.lons.forEach((o: Any) => { const x = mm(mapMm.x) + o.x; c.beginPath(); c.moveTo(x, mm(mapMm.y)); c.lineTo(x, mm(mapMm.y + mapMm.h)); c.stroke() })
-        R.lats.forEach((o: Any) => { const y = mm(mapMm.y) + o.y; c.beginPath(); c.moveTo(mm(mapMm.x), y); c.lineTo(mm(mapMm.x + mapMm.w), y); c.stroke() })
-        c.restore(); c.setLineDash([]); c.fillStyle = '#000'; font(500, 2.3)
+        c.strokeStyle = '#000'; c.lineWidth = mm(0.2)
+        const tk = (x1: number, y1: number, x2: number, y2: number) => { c.beginPath(); c.moveTo(mm(x1), mm(y1)); c.lineTo(mm(x2), mm(y2)); c.stroke() }
+        R.lons.forEach((o: Any) => { const x = mapMm.x + o.x / PX; tk(x, mapMm.y, x, mapMm.y + 1.8); tk(x, mapMm.y + mapMm.h, x, mapMm.y + mapMm.h - 1.8) })
+        R.lats.forEach((o: Any) => { const y = mapMm.y + o.y / PX; tk(mapMm.x, y, mapMm.x + 1.8, y); tk(mapMm.x + mapMm.w, y, mapMm.x + mapMm.w - 1.8, y) })
+        c.fillStyle = '#000'; font(500, 2.3)
         R.lons.forEach((o: Any) => { const x = mm(mapMm.x) + o.x; c.textAlign = 'center'; c.textBaseline = 'bottom'; c.fillText(dms(o.v, true), x, mm(mapMm.y - 1)); c.textBaseline = 'top'; c.fillText(dms(o.v, true), x, mm(mapMm.y + mapMm.h + 1)) })
         R.lats.forEach((o: Any) => { const y = mm(mapMm.y) + o.y
           c.save(); c.translate(mm(mapMm.x - 1), y); c.rotate(-Math.PI / 2); c.textAlign = 'center'; c.textBaseline = 'bottom'; c.fillText(dms(o.v, false), 0, 0); c.restore()
@@ -210,7 +220,7 @@ export default function MapExport({ map, ctx, onClose }: { map: maplibregl.Map; 
         const item = (draw: () => void, label: string) => { draw(); c.fillStyle = '#000'; font(500, 2.5); c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(label, mm(x + 7.5), mm(yy + 1.6)); yy += 4.4 }
         item(() => { c.strokeStyle = '#0b0f0d'; c.lineWidth = mm(0.6); c.beginPath(); c.moveTo(mm(x), mm(yy + 1.6)); c.lineTo(mm(x + 6), mm(yy + 1.6)); c.stroke() }, 'İlçe sınırı')
         item(() => { c.strokeStyle = '#0b0f0d'; c.lineWidth = mm(0.15); c.beginPath(); c.moveTo(mm(x), mm(yy + 1.6)); c.lineTo(mm(x + 6), mm(yy + 1.6)); c.stroke() }, 'Mahalle sınırı')
-        if (ctx.hasSites && sites) item(() => { c.fillStyle = 'rgba(22,163,74,.55)'; c.fillRect(mm(x), mm(yy), mm(6), mm(3.2)); c.strokeStyle = '#15803d'; c.lineWidth = mm(0.2); c.strokeRect(mm(x), mm(yy), mm(6), mm(3.2)) }, 'Önerilen ağaç dikim alanı')
+        if (ctx.hasSites && sites) [['#065f46', 'Dikim önceliği: yüksek'], ['#16a34a', 'Dikim önceliği: orta'], ['#86efac', 'Dikim önceliği: düşük']].forEach(([col, lab]) => item(() => { c.fillStyle = col; c.fillRect(mm(x), mm(yy), mm(6), mm(3.2)) }, lab))
         if (vecs) (ctx.vecs as [string, string][]).forEach(([lab, col]) => item(() => { c.fillStyle = col; c.globalAlpha = .7; c.fillRect(mm(x), mm(yy), mm(6), mm(3.2)); c.globalAlpha = 1 }, lab))
       }
       const text = (x: number, y: number, w: number, h: number, t: string, sz = 2.6) => {
@@ -277,9 +287,10 @@ export default function MapExport({ map, ctx, onClose }: { map: maplibregl.Map; 
           <button className="chip" onClick={() => { const c = map.getCenter(); setCenter([c.lng, c.lat]) }}>Ekrandaki konumu kullan</button></div>
         <div className="lbl">Altlık ve katmanlar</div>
         <div className="chips"><button className={'chip' + (base === 'light' ? ' on' : '')} onClick={() => setBase('light')}>Açık harita</button><button className={'chip' + (base === 'sat' ? ' on' : '')} onClick={() => setBase('sat')}>Uydu</button></div>
-        <div className="cks"><label className="ck"><input type="checkbox" checked={fills} onChange={e => setFills(e.target.checked)} />Sınıf dolguları</label>
+        <div className="cks">{ctx.focus && <label className="ck"><input type="checkbox" checked={focus} onChange={e => setFocus(e.target.checked)} />Yalnız odak alanı</label>}
+          <label className="ck"><input type="checkbox" checked={fills} onChange={e => setFills(e.target.checked)} />Sınıf dolguları</label>
           <label className="ck"><input type="checkbox" checked={vecs} onChange={e => setVecs(e.target.checked)} />Segmentler</label>
-          {ctx.hasSites && <label className="ck"><input type="checkbox" checked={sites} onChange={e => setSites(e.target.checked)} />Dikim alanları</label>}</div>
+          {ctx.hasSites && <label className="ck"><input type="checkbox" checked={sites} onChange={e => setSites(e.target.checked)} />Dikim öncelikleri</label>}</div>
         <div className="lbl">Başlık</div>
         <input className="in w" value={title} onChange={set('title', setTitle)} />
         <input className="in w" value={subtitle} onChange={set('subtitle', setSubtitle)} />
