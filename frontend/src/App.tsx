@@ -22,6 +22,25 @@ function Kpi({ cls, label, val, unit, delta, sub }: Any) {
     <div className="ks">{delta != null && <em className={delta > 0 ? 'up' : 'dn'}>{delta > 0 ? '+' : ''}{fmt(delta)}°</em>} <span>{sub}</span></div></div>
 }
 
+const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık']
+const fmtDay = (d: string) => { const x = new Date(d + 'T12:00:00'); return `${x.getDate()} ${MONTHS[x.getMonth()]} ${x.getFullYear()}` }
+
+function DatePicker({ value, dates, max, onPick }: Any) {
+  const v = new Date(value + 'T12:00:00')
+  const [ym, setYm] = useState({ y: v.getFullYear(), m: v.getMonth() })
+  const s2 = new Set((dates?.s2 ?? []).map((a: Any) => a.date)), l8 = new Set((dates?.l8 ?? []).map((a: Any) => a.date))
+  const first = new Date(ym.y, ym.m, 1), off = (first.getDay() + 6) % 7, n = new Date(ym.y, ym.m + 1, 0).getDate()
+  const go = (d: number) => { const x = new Date(ym.y, ym.m + d, 1); setYm({ y: x.getFullYear(), m: x.getMonth() }) }
+  const iso = (d: number) => `${ym.y}-${String(ym.m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+  return <div className="cal glass">
+    <div className="calh"><button onClick={() => go(-1)}>‹</button><b>{MONTHS[ym.m]} {ym.y}</b><button onClick={() => go(1)}>›</button></div>
+    <div className="calg">{['Pt', 'Sa', 'Ça', 'Pe', 'Cu', 'Ct', 'Pz'].map(d => <small key={d}>{d}</small>)}
+      {Array.from({ length: off }, (_, i) => <span key={'e' + i} />)}
+      {Array.from({ length: n }, (_, i) => { const d = i + 1, k = iso(d); const dis = k > max; return <button key={k} disabled={dis} className={(k === value ? 'sel ' : '') + (k === max ? 'today' : '')} onClick={() => onPick(k)}>{d}<em>{s2.has(k) && <u className="g" />}{l8.has(k) && <u className="b" />}</em></button> })}</div>
+    <div className="calf"><u className="g" /> Sentinel-2 <u className="b" /> Landsat termal</div>
+  </div>
+}
+
 export default function App() {
   const [st, setSt] = useState<Any>(null)
   const [cat, setCat] = useState<Any[]>([])
@@ -56,6 +75,12 @@ export default function App() {
   const [vec, setVec] = useState<string[]>(['trees'])
   const [mapReady, setMapReady] = useState(false)
   const [tick, setTick] = useState(0)
+  const [tmode, setTmode] = useState<'year' | 'day'>('year')
+  const [dayLayer, setDayLayer] = useState('d_truecolor')
+  const [day, setDay] = useState(new Date().toISOString().slice(0, 10))
+  const [dates, setDates] = useState<Any>(null)
+  const [dinfo, setDinfo] = useState<Any>(null)
+  const [calOpen, setCalOpen] = useState(false)
   const mapEl = useRef<HTMLDivElement>(null)
   const map2El = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
@@ -153,18 +178,21 @@ export default function App() {
   useEffect(() => { const m = map.current; if (m?.getLayer('sat')) { m.setLayoutProperty('sat', 'visibility', satellite ? 'visible' : 'none'); m.setLayoutProperty('dark', 'visibility', satellite ? 'none' : 'visible') } }, [satellite])
 
   // uydu verisi yalnızca seçili alan için
-  const setRaster = (m: maplibregl.Map | null, lyr: string, y: number, b: number, a: string) => {
+  const setRaster = (m: maplibregl.Map | null, lyr: string, y: number | string, b: number, a: string) => {
     if (!m) return
     const go = () => {
       if (m.getLayer('lyr')) m.removeLayer('lyr')
       if (m.getSource('lyr')) m.removeSource('lyr')
       if (!a) return
-      m.addSource('lyr', { type: 'raster', tiles: [`${location.origin}/tiles/${lyr}/${y}/{z}/{x}/{y}.png?b=${b}&opacity=1&v=${SESSION}&area=${encodeURIComponent(a)}`], tileSize: 256 })
+      const url = lyr.startsWith('d_') ? `${location.origin}/tiles/daily/${lyr}/${y}/{z}/{x}/{y}.png?opacity=1&area=${encodeURIComponent(a)}` : `${location.origin}/tiles/${lyr}/${y}/{z}/{x}/{y}.png?b=${b}&opacity=1&v=${SESSION}&area=${encodeURIComponent(a)}`
+      m.addSource('lyr', { type: 'raster', tiles: [url], tileSize: 256 })
       m.addLayer({ id: 'lyr', type: 'raster', source: 'lyr', paint: { 'raster-opacity': opacity, 'raster-fade-duration': 150 } }, m.getLayer('nb-fill') ? 'nb-fill' : undefined)
     }
     if (m.getStyle()) go(); else m.once('style.load', go)
   }
-  useEffect(() => { if (mapReady) setRaster(map.current, layer, year, yearB, rArea) }, [layer, year, yearB, rArea, mapReady, scen])
+  useEffect(() => { if (mapReady) setRaster(map.current, tmode === 'day' ? dayLayer : layer, tmode === 'day' ? day : year, yearB, rArea) }, [layer, year, yearB, rArea, mapReady, scen, tmode, dayLayer, day])
+  useEffect(() => { if (tmode === 'day' && !dates) j('/api/daily/dates').then(d => { setDates(d); if (d.latest?.s2) setDay(d.latest.s2) }).catch(() => flash('Günlük veri listesi alınamadı')) }, [tmode])
+  useEffect(() => { if (tmode !== 'day' || !rArea) return; setDinfo({ loading: true }); j(`/api/daily/info?layer=${dayLayer}&date=${day}`).then(setDinfo).catch(() => { setDinfo(null); flash('Bu tarih için görüntü alınamadı') }) }, [tmode, dayLayer, day, rArea])
   useEffect(() => { if (map.current?.getLayer('lyr')) map.current.setPaintProperty('lyr', 'raster-opacity', opacity) }, [opacity])
 
   // vektör segmentler
@@ -239,7 +267,7 @@ export default function App() {
       }} />}
 
       <div className="topnav">
-        <div className="brand"><i />SerinKent</div>
+        <div className="brand">SerinKent</div>
         <div className="pillnav">{NAV.map(([t]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t}{t === 'Senaryo' && scen ? <em>{scen.recommendations.length}</em> : null}</button>)}</div>
         <div className="sp" />
         <div className="sel"><span>Katman</span><select value={layer} onChange={e => setLayer(e.target.value)}>{cat.map(g => <optgroup key={g.group} label={g.group}>{g.items.map((i: Any) => <option key={i.id} value={i.id}>{i.label}</option>)}</optgroup>)}</select></div>
@@ -343,15 +371,27 @@ export default function App() {
         </div>
       </div>
 
-      {legend?.palette && rArea && <div className="lg"><div className="lbl">{cat.flatMap(g => g.items).find((i: Any) => i.id === layer)?.label}</div>
+      {tmode === 'year' && legend?.palette && rArea && <div className="lg"><div className="lbl">{cat.flatMap(g => g.items).find((i: Any) => i.id === layer)?.label}</div>
         <div className="legend">{legend.palette.map((c: string) => <i key={c} style={{ background: c }} />)}</div>
         <div className="lbl" style={{ display: 'flex', justifyContent: 'space-between' }}><span>{legend.min}</span><span>{legend.max}</span></div></div>}
 
+      {tmode === 'day' && rArea && dayLayer !== 'd_truecolor' && <div className="lg"><div className="lbl">{dayLayer === 'd_ndvi' ? 'NDVI' : 'Yüzey sıcaklığı (°C)'}</div>
+        <div className="legend">{(dayLayer === 'd_ndvi' ? ['#a50026', '#f46d43', '#fee08b', '#d9ef8b', '#66bd63', '#1a9850', '#006837'] : ['#30123b', '#4662d8', '#36aaf9', '#1ae4b6', '#a4fc3c', '#faba39', '#e4460a', '#7a0403']).map(c => <i key={c} style={{ background: c }} />)}</div>
+        <div className="lbl" style={{ display: 'flex', justifyContent: 'space-between' }}><span>{dayLayer === 'd_ndvi' ? '-0,1' : fmt(dinfo?.lo, 0)}</span><span>{dayLayer === 'd_ndvi' ? '0,8' : fmt(dinfo?.hi, 0)}</span></div></div>}
       <div className="time">
-        <div className="top"><button className="chip" onClick={() => setPlay(!play)}>{play ? '■' : '▶'}</button><span className="yr">{year}</span>{tchip(yt(year))}<span className="lbl" style={{ marginLeft: 'auto' }}>Yaz ortalaması · yüzey sıcaklığı</span></div>
-        <input type="range" min={2017} max={2030} value={year} onChange={e => setYear(+e.target.value)} />
-        <div className="ticks">{st.years.map((y: Any) => <span key={y.year}>{y.year}</span>)}</div>
+        {tmode === 'year' ? <>
+          <div className="top"><button className="chip" onClick={() => setPlay(!play)}>{play ? '■' : '▶'}</button><span className="yr">{year}</span>{tchip(yt(year))}<div className="seg"><button className={(tmode as string) === 'year' ? 'on' : ''} onClick={() => setTmode('year')}>Yıllık</button><button className={(tmode as string) === 'day' ? 'on' : ''} onClick={() => setTmode('day')}>Günlük</button></div></div>
+          <input type="range" min={2017} max={2030} value={year} onChange={e => setYear(+e.target.value)} />
+          <div className="ticks"><span>2017</span><span>2021</span><span>2025</span><span>2030</span></div></> : <>
+          <div className="top">
+            <button className="datebtn" onClick={() => setCalOpen(!calOpen)}>📅 {fmtDay(day)}</button>
+            <button className="chip" onClick={() => { const l = dayLayer === 'd_thermal' ? dates?.latest?.l8 : dates?.latest?.s2; if (l) setDay(l) }}>Son veri</button>
+            <button className="chip" onClick={() => setDay(new Date().toISOString().slice(0, 10))}>Bugün</button><div className="seg"><button className={(tmode as string) === 'year' ? 'on' : ''} onClick={() => setTmode('year')}>Yıllık</button><button className={(tmode as string) === 'day' ? 'on' : ''} onClick={() => setTmode('day')}>Günlük</button></div></div>
+          <div className="chips" style={{ gap: 5 }}>{[['d_truecolor', 'Gerçek renk'], ['d_ndvi', 'NDVI'], ['d_thermal', 'Termal']].map(([k, l]) => <button key={k} className={'chip sm' + (dayLayer === k ? ' on' : '')} onClick={() => setDayLayer(k)}>{l}</button>)}
+            <span className="lbl" style={{ marginLeft: 'auto', alignSelf: 'center' }}>{!rArea ? 'Bir ilçe seç' : dinfo?.loading ? 'Görüntü alınıyor…' : dinfo ? `${fmtDay(dinfo.date)} · ${dinfo.sensor}${dinfo.age_days ? ` · ${dinfo.age_days} gün önce` : ''}` : ''}</span></div>
+          {calOpen && <DatePicker value={day} dates={dates} max={new Date().toISOString().slice(0, 10)} onPick={(d: string) => { setDay(d); setCalOpen(false) }} />}</>}
       </div>
+      <div className="powered"><span>powered by</span><img src="/vflai_logo.png" alt="VFLAI" /></div>
 
       {tip && <div className="tip" style={{ left: tip.x, top: tip.y }}>{tip.dist
         ? [['İlçe', tip.p.name], ['Yüzey Sıc.', `${fmt(tip.p.lst)} °C`], ['Mahalle', tip.p.n], ['Nüfus', Math.round(tip.p.pop).toLocaleString('tr-TR')]].map(([a, b]) => `${String(a).padEnd(12, '.')} ${b}`).join('\n')
