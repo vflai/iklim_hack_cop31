@@ -33,7 +33,7 @@ def worldpop_total():
         return np.load(f)
     tif = C.RAW / "tur_ppp_2020_1km.tif"
     if not tif.exists():
-        r = requests.get(WP_URL, timeout=300); r.raise_for_status(); tif.write_bytes(r.content)
+        r = requests.get(WP_URL, timeout=25); r.raise_for_status(); tif.write_bytes(r.content)
     with rasterio.open(tif) as src:
         dst = np.zeros((G.H30, G.W30), np.float32)
         reproject(rasterio.band(src, 1), dst, dst_transform=G.T30, dst_crs="EPSG:4326", resampling=Resampling.average)

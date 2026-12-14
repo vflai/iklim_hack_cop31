@@ -52,6 +52,12 @@ def lst_obs(year):
 
 
 @functools.lru_cache(maxsize=None)
+def year_level(year):
+    """Yilin alan medyani (Landsat sahne gunlerine bagli duzey). Anomali hedefi icin cikarilir."""
+    return float(np.nanmedian(lst_obs(year)))
+
+
+@functools.lru_cache(maxsize=None)
 def dem():
     with rasterio.open(C.RAW / "dem.tif") as r:
         return r.read(1).astype("float32")

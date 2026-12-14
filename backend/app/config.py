@@ -35,7 +35,7 @@ YEARS_HINDCAST = [2017, 2018, 2019, 2020]
 YEARS_FUTURE = list(range(2026, 2031))
 SEED = 42
 
-VAULT_DISTRICT = "Güngören"      # L5 mekansal kasa
+VAULT_DISTRICT = "Güngören"       # mekansal kasa
 VAULT_YEAR = 2025                # yalnizca ileri backtest hedefi
 
 # senaryo varsayimlari (arayuzden degistirilebilir)

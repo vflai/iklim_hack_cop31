@@ -21,8 +21,8 @@ def product(year):
     except Exception:
         obs = np.full(pred.shape, np.nan, np.float32)
     ok = np.isfinite(obs)
-    bias = float(np.nanmedian(obs[ok] - pred[ok])) if ok.sum() > 100 else 0.0
-    lst = np.where(ok, obs, pred + bias).astype("float32")
+    lvl = D.year_level(year) if ok.sum() > 100 else float(np.nanmedian(pred))
+    lst = np.where(ok, obs, pred + lvl).astype("float32")
     np.savez_compressed(f, lst=lst, obs=ok); return lst, ok
 
 
@@ -40,8 +40,8 @@ def evaluate(train_years=(2023, 2024, 2025), test_years=(2017, 2018, 2019, 2020)
     okt = np.isfinite(yt) & np.isfinite(Xt).all(1) & np.tile(M.dev_mask().ravel(), len(te))
     p = model.predict(Xt[okt])
     # baseline: egitim yillarinin hucre ortalamasi (yil ortalamasina gore sapma yok)
-    cellmean = np.nanmean(np.stack([D.lst_obs(y_) for y_ in tr]), 0).ravel()
-    base = np.tile(cellmean, len(te))[okt]
+    cellmean = np.nanmean(np.stack([D.lst_obs(y_) - D.year_level(y_) for y_ in tr]), 0).ravel()
+    base = np.tile(cellmean - np.nanmedian(cellmean), len(te))[okt]
     bias = np.nanmedian(yt[okt] - p)
     out = {"mae": float(np.mean(np.abs(p - yt[okt]))), "mae_bias_corrected": float(np.mean(np.abs(p + bias - yt[okt]))),
            "mae_baseline_cellmean": float(np.nanmean(np.abs(base - yt[okt]))), "train": tr, "test": te}

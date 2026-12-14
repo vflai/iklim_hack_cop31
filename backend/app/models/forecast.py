@@ -17,12 +17,13 @@ def warm_rate():
 
 
 def origin_X(t0, final, rate=None):
-    """t0'da bilinen her sey. L2: gelecege ait gercek hicbir sey yok."""
+    """t0'da bilinen her sey. Gelecege ait gercek hicbir sey yok."""
     rate = warm_rate() if rate is None else rate
     P = landcover.predict_year(t0).astype("float32")
     t2 = D.era(t0)
     X2 = F.matrix(P, F.base_indices(t0), t2)
     lst0, _ = hindcast.product(t0); lstm, _ = hindcast.product(max(2017, t0 - 2))
+    lst0 = lst0 - D.year_level(t0); lstm = lstm - D.year_level(max(2017, t0 - 2))      # mekansal anomali
     tr = (lst0 - lstm) / 2
     prior = np.mean([D.era(y) for y in range(max(2017, t0 - 4), t0 + 1)])
     g = m4.growth_prob(t0, final=final)
@@ -49,7 +50,7 @@ def _panel(max_target, final, n_per=15000, rng=None):
             obs = D.lst_obs(t0 + h).ravel()
             ok = np.isfinite(obs) & dev & np.isfinite(base).all(1)
             i = rng.choice(np.flatnonzero(ok), min(n_per, ok.sum()), replace=False)
-            Xs.append(with_h(base[i], h, rate)); ys.append(obs[i] - l0[i])
+            Xs.append(with_h(base[i], h, rate)); ys.append((obs[i] - D.year_level(t0 + h)) - l0[i])
     return np.concatenate(Xs), np.concatenate(ys)
 
 
@@ -66,7 +67,8 @@ def backtest():
     calm = (fold == 0).ravel() & M.dev_mask().ravel() & np.isfinite(obs23) & np.isfinite(base22).all(1)
     ci = np.flatnonzero(calm)
     Xc = with_h(base22[ci], 1, r)
-    E = np.maximum(ms[0.1].predict(Xc) - (obs23[ci] - l22[ci]), (obs23[ci] - l22[ci]) - ms[0.9].predict(Xc))
+    tc = (obs23[ci] - D.year_level(2023)) - l22[ci]
+    E = np.maximum(ms[0.1].predict(Xc) - tc, tc - ms[0.9].predict(Xc))
     qhat = float(np.quantile(E, 0.8 * (1 + 1 / len(E))))
     base, l0, _ = origin_X(2023, False, rate=0.03)
     dev = M.dev_mask().ravel() & ~(fold == 0).ravel()
@@ -79,13 +81,15 @@ def backtest():
             continue
         obs = D.lst_obs(tgt).ravel(); ok = np.isfinite(obs) & dev & np.isfinite(base).all(1)
         Xh = with_h(base[ok], h, 0.03)
-        lo, md, hi = (ms[a].predict(Xh) + l0[ok] for a in (0.1, 0.5, 0.9))
+        lv = D.year_level(2023) + 0.03 * h
+        lo, md, hi = (ms[a].predict(Xh) + l0[ok] + lv for a in (0.1, 0.5, 0.9))
         y_ = obs[ok]
         # hucre bazinda dogrusal trend baseline
         A = np.nan_to_num(allobs.reshape(len(xs), -1)[:, ok], nan=np.nanmean(allobs))
+        A = A - np.array([D.year_level(int(v)) for v in xs])[:, None] + D.year_level(2023)
         slope = ((xs - xs.mean())[:, None] * (A - A.mean(0))).sum(0) / ((xs - xs.mean()) ** 2).sum()
-        trend = A.mean(0) + slope * (tgt - xs.mean())
-        out[tgt] = {"mae_m5": float(np.mean(np.abs(md - y_))), "mae_persistence": float(np.mean(np.abs(l0[ok] - y_))),
+        trend = A.mean(0) + slope * (tgt - xs.mean()) + 0.03 * h
+        out[tgt] = {"mae_m5": float(np.mean(np.abs(md - y_))), "mae_persistence": float(np.mean(np.abs(l0[ok] + D.year_level(2023) - y_))),
                     "mae_trend": float(np.mean(np.abs(trend - y_))),
                     "cover_raw": float(np.mean((y_ >= lo) & (y_ <= hi))),
                     "cover_cqr": float(np.mean((y_ >= lo - qhat) & (y_ <= hi + qhat)))}
@@ -102,7 +106,7 @@ def train_final():
     for k, h in enumerate(HOR):
         Xh = with_h(base, h, rate)
         for j, a in enumerate((0.1, 0.5, 0.9)):
-            fut[k, j] = (ms[a].predict(np.nan_to_num(Xh)) + l0 + (-qhat if a == .1 else qhat if a == .9 else 0)).reshape(G.H30, G.W30)
+            fut[k, j] = (ms[a].predict(np.nan_to_num(Xh)) + l0 + D.year_level(2025) + rate * h + (-qhat if a == .1 else qhat if a == .9 else 0)).reshape(G.H30, G.W30)
         fut[k, 0] = np.minimum(fut[k, 0], fut[k, 1]); fut[k, 2] = np.maximum(fut[k, 2], fut[k, 1])
     np.save(C.DERIVED / "forecast_bau.npy", fut)
     return {"rate_per_year": rate}

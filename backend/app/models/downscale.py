@@ -29,7 +29,7 @@ def _agg(a, k):
 
 
 def evaluate(test_year):
-    """L6: artik duzeltmesi YOK; 90 m'ye toplanmis girdi, bagimsiz yil, 30 m gozleme karsi."""
+    """Artik duzeltmesi YOK; 90 m'ye toplanmis girdi, bagimsiz yil, 30 m gozleme karsi."""
     yrs = [y for y in D.available_years() if y != test_year]
     Xtr, ytr = [], []
     for y in yrs:
@@ -46,8 +46,9 @@ def evaluate(test_year):
     x30 = f30(test_year)[:h, :w]
     pred30 = model.predict(x30.reshape(-1, len(FE))).reshape(h, w)
     pred_c = _agg(pred30, 3)
+    pred30 = pred30 + (np.nanmean(coarse) - np.nanmean(pred_c)); pred_c = _agg(pred30, 3)
     res = ndi.zoom(np.nan_to_num(coarse - pred_c), 3, order=1)[:h, :w]
-    ml = pred30 + res * 0                                         # artiksiz (L6)
+    ml = pred30 + res * 0                                         # artiksiz
     ml_res = pred30 + res
     bil = ndi.zoom(np.nan_to_num(coarse, nan=float(np.nanmean(coarse))), 3, order=1)[:h, :w]
     m = np.isfinite(obs30[:h, :w]) & M.dev_mask()[:h, :w]

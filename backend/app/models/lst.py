@@ -18,7 +18,7 @@ def build_table(years):
     for y in years:
         P = landcover.predict_year(y).astype("float32")
         X = F.matrix(P, F.base_indices(y), D.era(y)); Xs.append(X)
-        ys.append(D.lst_obs(y).ravel()); yr.append(np.full(len(X), y))
+        ys.append((D.lst_obs(y) - D.year_level(y)).ravel()); yr.append(np.full(len(X), y))
     return np.concatenate(Xs), np.concatenate(ys), np.concatenate(yr)
 
 
@@ -83,9 +83,9 @@ def train(years=None, n_trials=8):
     best = _tune(X[i], y[i], rng, n_trials)
     mean = _fit(X[i], y[i], best, 300)
     cat = CatBoostRegressor(iterations=300, depth=6, learning_rate=0.08, random_seed=C.SEED, verbose=0, thread_count=4).fit(X[i], y[i])
-    lo = _fit(best | dict(objective="quantile", alpha=0.1, monotone_constraints=[0] * len(F.NAMES)), X[i], y[i]) if False else \
-        lgb.train({**best, "objective": "quantile", "alpha": 0.1, "monotone_constraints": [0] * len(F.NAMES)}, lgb.Dataset(X[i], y[i]), 250)
-    hi = lgb.train({**best, "objective": "quantile", "alpha": 0.9, "monotone_constraints": [0] * len(F.NAMES)}, lgb.Dataset(X[i], y[i]), 250)
+    qp = {k: v for k, v in best.items() if k != "monotone_constraints"}
+    lo = lgb.train({**qp, "objective": "quantile", "alpha": 0.1}, lgb.Dataset(X[i], y[i]), 250)
+    hi = lgb.train({**qp, "objective": "quantile", "alpha": 0.9}, lgb.Dataset(X[i], y[i]), 250)
     c = rng.choice(np.flatnonzero(calf), min(20000, calf.sum()), replace=False)
     half = len(c) // 2
     E = np.maximum(lo.predict(X[c[:half]]) - y[c[:half]], y[c[:half]] - hi.predict(X[c[:half]]))

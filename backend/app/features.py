@@ -1,4 +1,4 @@
-"""M2/M5 ortak ozellik matrisi. Hedef (LST) kullanilmaz (L3)."""
+"""M2/M5 ortak ozellik matrisi. Hedef (LST) kullanilmaz."""
 import numpy as np
 from scipy import ndimage as ndi
 from . import config as C, grid as G, dataset as D

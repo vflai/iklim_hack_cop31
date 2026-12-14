@@ -1,3 +1,4 @@
+import functools
 import numpy as np
 from . import config as C, grid as G, dataset as D, open_data
 from .models import landcover
@@ -6,6 +7,7 @@ ELDERLY_SHARE = 0.095
 GROWTH = 0.008
 
 
+@functools.lru_cache(maxsize=8)
 def pop_grid(year=2025):
     """kisi / 30 m hucre. WorldPop 2020 (varsa) yapilasma maskesiyle dagitilir, yillik buyume uygulanir."""
     try:
@@ -22,5 +24,6 @@ def pop_grid(year=2025):
     return (p * (1 + GROWTH) ** (year - 2020)).astype("float32")
 
 
+@functools.lru_cache(maxsize=8)
 def pop65(year=2025):
     return pop_grid(year) * ELDERLY_SHARE

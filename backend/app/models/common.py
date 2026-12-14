@@ -24,7 +24,7 @@ def dev_mask():
 
 
 def assert_no_vault(idx_flat_mask):
-    assert not (np.asarray(idx_flat_mask).reshape(G.H30, G.W30) & vault_mask()).any(), "L5: kasa verisi egitimde kullanildi"
+    assert not (np.asarray(idx_flat_mask).reshape(G.H30, G.W30) & vault_mask()).any(), "kasa verisi egitimde kullanildi"
 
 
 def spatial_folds(k=5, buffer_blocks=1, seed=SEED):
