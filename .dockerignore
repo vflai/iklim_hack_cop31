@@ -1,0 +1,11 @@
+node_modules
+.venv
+.local
+.env
+data/raw
+data/cache
+data/derived
+data/areas
+frontend/dist
+__pycache__
+.git
