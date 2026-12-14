@@ -57,6 +57,7 @@ export default function App() {
   const markers = useRef<maplibregl.Marker[]>([])
   const ref = useRef<Any>({})
   const area = nbSel ? `n:${nbSel}` : district ? `d:${district}` : ''
+  const rArea = district ? `d:${district}` : ''
   ref.current = { district, nbSel, year, areas }
   const flash = (m: string) => { setErr(m); setTimeout(() => setErr(''), 4000) }
 
@@ -156,7 +157,7 @@ export default function App() {
     }
     if (m.isStyleLoaded()) go(); else m.once('idle', go)
   }
-  useEffect(() => { if (mapReady) setRaster(map.current, layer, year, yearB, area) }, [layer, year, yearB, area, mapReady, scen])
+  useEffect(() => { if (mapReady) setRaster(map.current, layer, year, yearB, rArea) }, [layer, year, yearB, rArea, mapReady, scen])
   useEffect(() => { if (map.current?.getLayer('lyr')) map.current.setPaintProperty('lyr', 'raster-opacity', opacity) }, [opacity])
 
   // vektör segmentler
@@ -166,14 +167,14 @@ export default function App() {
       const id = 'v-' + k
       if (m.getLayer(id)) m.removeLayer(id)
       if (m.getSource(id)) m.removeSource(id)
-      if (!area || !vec.includes(k)) return
-      j(`/api/vectors?kind=${k}&area=${encodeURIComponent(area)}`).then(d => {
+      if (!rArea || !vec.includes(k)) return
+      j(`/api/vectors?kind=${k}&area=${encodeURIComponent(rArea)}`).then(d => {
         if (m.getSource(id)) return
         m.addSource(id, { type: 'geojson', data: d })
         m.addLayer({ id, type: 'fill', source: id, paint: { 'fill-color': col, 'fill-opacity': 0.72, 'fill-outline-color': col } }, m.getLayer('nb-line') ? 'nb-line' : undefined)
       }).catch(() => {})
     })
-  }, [area, vec, mapReady])
+  }, [rArea, vec, mapReady])
 
   // karşılaştırma
   useEffect(() => {
@@ -182,7 +183,7 @@ export default function App() {
     map2.current = m
     const sync = () => m.jumpTo({ center: map.current!.getCenter(), zoom: map.current!.getZoom() })
     map.current!.on('move', sync)
-    m.on('load', () => setRaster(m, layer, cmpYear, yearB, area || 'd:' + (areas[0]?.name ?? '')))
+    m.on('load', () => setRaster(m, layer, cmpYear, yearB, rArea || 'd:' + (areas[0]?.name ?? '')))
     return () => { map.current?.off('move', sync); m.remove(); map2.current = null }
   }, [cmp, cmpYear])
 
@@ -326,7 +327,7 @@ export default function App() {
         </div>
       </div>
 
-      {legend?.palette && area && <div className="lg"><div className="lbl">{cat.flatMap(g => g.items).find((i: Any) => i.id === layer)?.label}</div>
+      {legend?.palette && rArea && <div className="lg"><div className="lbl">{cat.flatMap(g => g.items).find((i: Any) => i.id === layer)?.label}</div>
         <div className="legend">{legend.palette.map((c: string) => <i key={c} style={{ background: c }} />)}</div>
         <div className="lbl" style={{ display: 'flex', justifyContent: 'space-between' }}><span>{legend.min}</span><span>{legend.max}</span></div></div>}
 
