@@ -31,6 +31,35 @@ def catalog():
             for g in layers.CATALOG]
 
 
+@app.get("/api/daily/dates")
+def daily_dates():
+    from . import daily
+    return daily.available()
+
+
+@app.get("/api/daily/info")
+def daily_info(layer: str = "d_ndvi", date: str = ""):
+    from . import daily
+    import datetime as _dt
+    try:
+        return daily.info(layer, date or _dt.date.today().isoformat())
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except Exception as e:
+        raise HTTPException(502, "Uydu verisi alınamadı: " + str(e)[:120])
+
+
+@app.get("/tiles/daily/{layer}/{date}/{z}/{x}/{y}.png")
+def daily_tiles(layer: str, date: str, z: int, x: int, y: int, opacity: float = 0.9, area: str = ""):
+    try:
+        data = layers.tile(layer, date, z, x, y, None, opacity, area)
+    except (KeyError, LookupError):
+        raise HTTPException(404, "görüntü yok")
+    except Exception as e:
+        raise HTTPException(502, str(e)[:120])
+    return Response(data, media_type="image/png", headers={"Cache-Control": "max-age=600"})
+
+
 @app.get("/tiles/{layer}/{year}/{z}/{x}/{y}.png")
 def tiles(layer: str, year: int, z: int, x: int, y: int, b: int = 2025, opacity: float = 0.85, area: str = ""):
     try:

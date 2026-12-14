@@ -126,11 +126,16 @@ def area_mask(area=""):
 
 
 def tile(layer, year, z, x, y, b=None, opacity=0.85, area=""):
+    daily = layer.startswith("d_")
     key = (layer, year, b)
     if key not in _cache:
         if len(_cache) > 12:
             _cache.clear()
-        _cache[key] = array(layer, year, b)
+        if daily:
+            from . import daily as DY
+            _cache[key] = DY.array(layer, year)[0]
+        else:
+            _cache[key] = array(layer, year, b)
     arr = _cache[key]
     n = 2.0 ** z
     px = (x + (np.arange(256) + .5) / 256) / n
@@ -155,7 +160,7 @@ def tile(layer, year, z, x, y, b=None, opacity=0.85, area=""):
     fx = (LON - G.LON0) / (G.LON1 - G.LON0) * W - .5
     fy = (G.LAT1 - LAT) / (G.LAT1 - G.LAT0) * H - .5
     rgba = np.zeros((256, 256, 4), np.uint8)
-    if layer in RGB:
+    if layer in RGB or layer == "d_truecolor":
         ch = [map_coordinates(a[..., i].astype("float32"), [fy, fx], order=1, mode="nearest") for i in range(3)]
         rgba[..., :3] = np.stack(ch, -1).astype(np.uint8)
         rgba[..., 3] = (inside * 255)
@@ -166,8 +171,11 @@ def tile(layer, year, z, x, y, b=None, opacity=0.85, area=""):
         idx = np.clip(np.round(map_coordinates(a.astype("float32"), [fy, fx], order=0, mode="nearest")).astype(int), 0, 6)
         rgba[..., :3] = LC_COLORS[idx]; rgba[..., 3] = (inside * 255 * opacity).astype(np.uint8)
     else:
+        nanm = map_coordinates(np.isnan(a).astype("float32"), [fy, fx], order=0, mode="nearest") > 0.5 if daily else None
         v = map_coordinates(np.nan_to_num(a.astype("float32"), nan=float(np.nanmedian(a))), [fy, fx], order=3 if a.shape[0] < 400 else 1, mode="nearest")
-        cm, lo, hi = SPEC[layer]
+        if daily:
+            v = np.where(nanm, np.nan, v)
+        cm, lo, hi = SPEC[layer] if layer in SPEC else _dspec(layer, a)
         t = np.clip((v - lo) / (hi - lo), 0, 1)
         col = (colormaps[cm](t)[..., :3] * 255).astype(np.uint8)
         rgba[..., :3] = col; edge = np.clip(np.minimum.reduce([(LON - G.LON0) / (G.LON1 - G.LON0), (G.LON1 - LON) / (G.LON1 - G.LON0), (LAT - G.LAT0) / (G.LAT1 - G.LAT0), (G.LAT1 - LAT) / (G.LAT1 - G.LAT0)]) / 0.02, 0, 1)
@@ -176,6 +184,12 @@ def tile(layer, year, z, x, y, b=None, opacity=0.85, area=""):
             rgba[..., 3] = np.where(v < -0.05, rgba[..., 3], 0)
     rgba[..., 3] = (rgba[..., 3].astype("float32") * cover).astype(np.uint8)
     buf = io.BytesIO(); Image.fromarray(rgba, "RGBA").save(buf, "PNG"); return buf.getvalue()
+
+
+def _dspec(layer, a):
+    if layer == "d_ndvi":
+        return "RdYlGn", -0.1, 0.8
+    return "turbo", float(np.nanpercentile(a, 2)), float(np.nanpercentile(a, 98))
 
 
 def _blank():
