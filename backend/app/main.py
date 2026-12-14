@@ -342,6 +342,45 @@ def planting_sites(r, limit=100, gap=2):
     return {"type": "FeatureCollection", "features": feats}
 
 
+class ActionsIn(BaseModel):
+    area: str = ""
+    budget: float = 1e7
+
+
+@app.post("/api/actions")
+def actions(a: ActionsIn):
+    """Oncelikli 3 uygulama: agac dikimi ve serin cati secenekleri, mahalle bazinda, etkileriyle."""
+    A = C.ASSUMPTIONS; lab, _ = _labels()
+    P0, _ix = scenario._base(2025)
+    cands = []
+    for mode in ("tree", "roof"):
+        r = scenario.run(budget=a.budget, mode=mode, area=a.area)
+        for rec in recommendations(r):
+            m = (lab == rec["id"]) & (r["chosen"] == 1)
+            if mode == "tree":
+                qty = rec["trees"]; cost = qty * A["tree_cost_try"]; water = qty * A["tree_water_l_year"] / 1000
+            else:
+                qty = float((P0[4] * scenario.AREA)[m].sum()); cost = qty * A["cool_roof_cost_per_m2"]; water = 0
+            if qty <= 0:
+                continue
+            cands.append({"kind": mode, "id": rec["id"], "name": rec["name"], "district": rec["district"], "centroid": rec["centroid"], "qty": int(qty),
+                          "dT": round(rec["dT"], 2), "cost_try": float(cost), "water_m3_year": float(water), "pop": rec["pop"], "pop65": rec["pop65"],
+                          "person_degC": rec["person_degC"], "excess": round(rec["excess"], 2), "tree_pct": round(rec["tree_pct"], 1)})
+    cands.sort(key=lambda c: -c["person_degC"])
+    out = []
+    for kind in ("tree", "roof"):
+        c = next((c for c in cands if c["kind"] == kind), None)
+        if c:
+            out.append(c)
+    rest = [c for c in cands if c not in out and not any(o["id"] == c["id"] and o["kind"] == c["kind"] for o in out)]
+    if rest:
+        out.append(rest[0])
+    out.sort(key=lambda c: -c["person_degC"])
+    for i, c in enumerate(out):
+        c["rank"] = i + 1
+    return {"actions": out}
+
+
 @functools.lru_cache(maxsize=1)
 def _labels():
     polys, _ = neighborhoods.polygons()
