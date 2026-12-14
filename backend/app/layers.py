@@ -145,6 +145,8 @@ def tile(layer, year, z, x, y, b=None, opacity=0.85):
         col = (colormaps[cm](t)[..., :3] * 255).astype(np.uint8)
         rgba[..., :3] = col; edge = np.clip(np.minimum.reduce([(LON - G.LON0) / (G.LON1 - G.LON0), (G.LON1 - LON) / (G.LON1 - G.LON0), (LAT - G.LAT0) / (G.LAT1 - G.LAT0), (G.LAT1 - LAT) / (G.LAT1 - G.LAT0)]) / 0.02, 0, 1)
         rgba[..., 3] = (inside & np.isfinite(v)) * (255 * opacity * edge).astype(np.uint8)
+        if layer == "scenario":
+            rgba[..., 3] = np.where(v < -0.05, rgba[..., 3], 0)
     buf = io.BytesIO(); Image.fromarray(rgba, "RGBA").save(buf, "PNG"); return buf.getvalue()
 
 

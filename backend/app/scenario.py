@@ -5,6 +5,7 @@ from . import config as C, grid as G, dataset as D, features as F, popdata
 from .models import landcover, lst as m2, urban_growth, forecast, hindcast
 
 AREA = 900.0
+MAX_COOL = 3.0     # 10 m agac segmentasyonunda gozlenen ic/dis LST farki (~3 C)
 
 
 def _base(year=2025):
@@ -71,7 +72,7 @@ def run(budget=None, trees=None, mode="tree", assumptions=None, rounds=5, year=2
         if mode in ("roof", "both"):
             P, ix = apply_roof(P, ix, sel, A["cool_roof_albedo"])
     new = predict_mono(P, ix)
-    dT = np.minimum(new - base_pred, 0).astype("float32")                       # fiziksel kisit: serinleme
+    dT = np.clip(new - base_pred, -MAX_COOL, 0).astype("float32")             # serinleme; gozlenen agacli-agacsiz LST farki ile sinirli
     n_sel = int(chosen.sum())
     trees_used = n_sel * per_int if mode in ("tree", "both") else 0
     roof_m2 = float((P0[4] * AREA)[chosen == 1].sum()) if mode in ("roof", "both") else 0.0

@@ -4,6 +4,8 @@ import numpy as np, rasterio
 from scipy import ndimage as ndi
 from . import config as C, grid as G, climate
 
+MAX_STD = 3.2
+YEARS_TRY = list(range(2017, 2026))
 BANDS = ["b2", "b3", "b4", "b8", "b11", "b12"]
 
 
@@ -48,13 +50,19 @@ def lst_obs(year):
     lst[(n < 3) | ~np.isfinite(bt)] = np.nan
     med = np.nanmedian(lst); mad = np.nanmedian(np.abs(lst - med)) + 1e-6
     lst[np.abs(lst - med) > 4 * 1.4826 * mad] = np.nan
+    if np.nanstd(lst) > MAX_STD:      # bulut/serit kirli kompozit: gozlem sayilmaz, M6 yeniden olusturur
+        lst[:] = np.nan
     return lst
 
 
 @functools.lru_cache(maxsize=None)
 def year_level(year):
     """Yilin alan medyani (Landsat sahne gunlerine bagli duzey). Anomali hedefi icin cikarilir."""
-    return float(np.nanmedian(lst_obs(year)))
+    v = float(np.nanmedian(lst_obs(year))) if np.isfinite(lst_obs(year)).any() else np.nan
+    if np.isfinite(v):
+        return v
+    ok = [float(np.nanmedian(l)) for l in (lst_obs(y) for y in YEARS_TRY if y != year) if np.isfinite(l).any()]
+    return float(np.mean(ok))
 
 
 @functools.lru_cache(maxsize=None)
@@ -66,6 +74,10 @@ def dem():
 def slope():
     gy, gx = np.gradient(dem(), 30)
     return np.degrees(np.arctan(np.hypot(gx, gy))).astype("float32")
+
+
+def observed_years():
+    return [y for y in available_years() if np.isfinite(lst_obs(y)).any()]
 
 
 def available_years():
