@@ -71,7 +71,7 @@ def train(years=None, n_trials=8):
     for ty in (years[0], years[-1]):
         trf = (yr != ty) & dev & (~M.vault_buffer_mask().ravel().repeat(1).take(np.arange(len(yr)) % N))
         tef = (yr == ty) & dev
-        i = rng.choice(np.flatnonzero(trf), 60000, replace=False)
+        i = rng.choice(np.flatnonzero(trf), min(60000, trf.sum()), replace=False)
         m = _fit(X[i], y[i], BASE)
         j = rng.choice(np.flatnonzero(tef), min(20000, tef.sum()), replace=False)
         loyo[int(ty)] = M.metrics_reg(y[j], m.predict(X[j]))
@@ -79,7 +79,7 @@ def train(years=None, n_trials=8):
     cal_te, _ = M.train_test_masks(fold, bx, by, 0)[1], None
     calf = np.tile(cal_te.ravel(), len(years)) & dev
     trf = np.tile(~M.vault_buffer_mask().ravel() & ~cal_te.ravel(), len(years)) & ok
-    i = rng.choice(np.flatnonzero(trf), 80000, replace=False)
+    i = rng.choice(np.flatnonzero(trf), min(80000, trf.sum()), replace=False)
     best = _tune(X[i], y[i], rng, n_trials)
     mean = _fit(X[i], y[i], best, 300)
     cat = CatBoostRegressor(iterations=300, depth=6, learning_rate=0.08, random_seed=C.SEED, verbose=0, thread_count=4).fit(X[i], y[i])
