@@ -220,7 +220,7 @@ export default function MapExport({ map, ctx, onClose }: { map: maplibregl.Map; 
         const item = (draw: () => void, label: string) => { draw(); c.fillStyle = '#000'; font(500, 2.5); c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(label, mm(x + 7.5), mm(yy + 1.6)); yy += 4.4 }
         item(() => { c.strokeStyle = '#0b0f0d'; c.lineWidth = mm(0.6); c.beginPath(); c.moveTo(mm(x), mm(yy + 1.6)); c.lineTo(mm(x + 6), mm(yy + 1.6)); c.stroke() }, 'İlçe sınırı')
         item(() => { c.strokeStyle = '#0b0f0d'; c.lineWidth = mm(0.15); c.beginPath(); c.moveTo(mm(x), mm(yy + 1.6)); c.lineTo(mm(x + 6), mm(yy + 1.6)); c.stroke() }, 'Mahalle sınırı')
-        if (ctx.hasSites && sites) [['#065f46', 'Dikim önceliği: yüksek'], ['#16a34a', 'Dikim önceliği: orta'], ['#86efac', 'Dikim önceliği: düşük']].forEach(([col, lab]) => item(() => { c.fillStyle = col; c.fillRect(mm(x), mm(yy), mm(6), mm(3.2)) }, lab))
+        if (ctx.hasSites && sites) [['#065f46', 'Önerilen dikim noktası: yüksek öncelik'], ['#16a34a', 'Önerilen dikim noktası: orta'], ['#86efac', 'Önerilen dikim noktası: düşük']].forEach(([col, lab]) => item(() => { c.fillStyle = col; c.strokeStyle = '#fff'; c.lineWidth = mm(0.3); c.beginPath(); c.arc(mm(x + 3), mm(yy + 1.6), mm(1.7), 0, 7); c.fill(); c.stroke() }, lab))
         if (vecs) (ctx.vecs as [string, string][]).forEach(([lab, col]) => item(() => { c.fillStyle = col; c.globalAlpha = .7; c.fillRect(mm(x), mm(yy), mm(6), mm(3.2)); c.globalAlpha = 1 }, lab))
       }
       const text = (x: number, y: number, w: number, h: number, t: string, sz = 2.6) => {
