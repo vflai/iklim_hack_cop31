@@ -63,6 +63,37 @@ def nbs(year: int = 2025):
     return {"type": "FeatureCollection", "source": d["source"], "features": feats}
 
 
+@app.get("/api/vectors")
+def vec(kind: str = "trees", area: str = ""):
+    from . import vectors
+    try:
+        return vectors.vectors(kind, area)
+    except KeyError:
+        raise HTTPException(404, "tur yok")
+
+
+@app.get("/api/boundaries")
+def boundaries():
+    """Il ve ilce sinirlari (mahallelerin birlestirilmesi) + ilce ozeti."""
+    from shapely.geometry import shape, mapping
+    from shapely.ops import unary_union
+    rows = _nb()["neighborhoods"]
+    feats, by = [], {}
+    for r in rows:
+        by.setdefault(r["district"], []).append(r)
+    allg = []
+    for d, rr in by.items():
+        g = unary_union([shape(r["geometry"]) for r in rr]).buffer(0)
+        allg.append(g)
+        area = sum(r["area_km2"] for r in rr)
+        lst = sum(r["lst"] * r["area_km2"] for r in rr) / area
+        feats.append({"type": "Feature", "geometry": mapping(g), "properties": {"name": d, "lst": lst, "n": len(rr), "area_km2": area,
+                      "pop": sum(r["pop"] for r in rr), "tree": sum(r["tree_frac"] * r["area_km2"] for r in rr) / area * 100}})
+    city = unary_union(allg).buffer(0)
+    return {"districts": {"type": "FeatureCollection", "features": feats},
+            "city": {"type": "Feature", "geometry": mapping(city), "properties": {"name": "İstanbul"}}}
+
+
 @app.get("/api/areas")
 def areas():
     rows = _nb()["neighborhoods"]
