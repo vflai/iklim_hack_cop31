@@ -278,7 +278,27 @@ def run_scenario(s: ScenarioIn):
     r = scenario.run(budget=s.budget, trees=s.trees, mode=s.mode, assumptions=s.assumptions, area=s.area)
     layers.set_scenario(r["dT"]); layers._cache.clear()
     recs = recommendations(r)
-    return {"kpi": r["kpi"], "recommendations": recs, "assumptions": r["assumptions"]}
+    return {"kpi": r["kpi"], "recommendations": recs, "assumptions": r["assumptions"], "sites": planting_sites(r)}
+
+
+def planting_sites(r, limit=2500):
+    """Secilen 30 m hucreleri bitisik kumeler halinde poligona cevir (haritada dikim alanlari)."""
+    from rasterio import features as rf
+    from shapely.geometry import shape, mapping
+    ch = r["chosen"] == 1
+    per = C.ASSUMPTIONS["intervention_tree_gain"] * scenario.AREA / C.ASSUMPTIONS["crown_area_m2"]
+    out = []
+    for g, _ in rf.shapes(ch.astype("uint8"), mask=ch, transform=G.T30, connectivity=8):
+        p = shape(g)
+        c = p.representative_point()
+        ix = int((c.x - G.LON0) / (G.LON1 - G.LON0) * G.W30); iy = int((G.LAT1 - c.y) / (G.LAT1 - G.LAT0) * G.H30)
+        cells = int(round(p.area / ((G.LON1 - G.LON0) / G.W30 * (G.LAT1 - G.LAT0) / G.H30))) or 1
+        out.append({"type": "Feature", "geometry": mapping(p), "properties": {
+            "cells": cells, "trees": int(cells * per), "dT": round(float(r["dT"][min(iy, G.H30 - 1), min(ix, G.W30 - 1)]), 2)}})
+    out.sort(key=lambda f: -f["properties"]["trees"])
+    for i, f in enumerate(out):
+        f["properties"]["rank"] = i + 1
+    return {"type": "FeatureCollection", "features": out[:limit]}
 
 
 @functools.lru_cache(maxsize=1)
