@@ -26,8 +26,8 @@ CDSE_TOKEN_URL = "https://identity.dataspace.copernicus.eu/auth/realms/CDSE/prot
 PROCESS_URL = CDSE_BASE + "/api/v1/process"
 CATALOG_URL = CDSE_BASE + "/api/v1/catalog/1.0.0/search"
 
-# pilot alan: Bagcilar, Esenler, Gungoren, Bahcelievler
-BBOX = (28.80, 40.99, 28.90, 41.07)
+# analiz alani (varsayilan: Bagcilar, Esenler, Gungoren, Bahcelievler); SERINKENT_BBOX ile degisir
+BBOX = tuple(float(v) for v in os.getenv("SERINKENT_BBOX", "28.80,40.99,28.90,41.07").split(","))
 GRID_M = 30
 YEARS_ALL = list(range(2017, 2026))
 YEARS_THERMAL = list(range(2021, 2026))

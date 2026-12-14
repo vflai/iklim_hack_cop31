@@ -35,7 +35,9 @@ def dem():
         import rasterio
         from rasterio.windows import from_bounds as wb
         from rasterio.enums import Resampling
-        u = "/vsicurl/https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N40_00_E028_00_DEM/Copernicus_DSM_COG_10_N40_00_E028_00_DEM.tif"
+        la, lo = int((C.BBOX[1] + C.BBOX[3]) / 2), int((C.BBOX[0] + C.BBOX[2]) / 2)
+        t = f"N{la:02d}_00_E{lo:03d}_00"
+        u = f"/vsicurl/https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_{t}_DEM/Copernicus_DSM_COG_10_{t}_DEM.tif"
         with rasterio.open(u) as r:
             a = r.read(1, window=wb(*C.BBOX, r.transform), out_shape=(G.H30, G.W30), resampling=Resampling.bilinear).astype("float32")
         with rasterio.open(f, "w", driver="GTiff", height=G.H30, width=G.W30, count=1, dtype="float32", crs="EPSG:4326", transform=G.T30) as o:

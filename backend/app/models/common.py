@@ -3,7 +3,11 @@ import json, hashlib, time
 import numpy as np
 from .. import config as C, grid as G
 
-VAULT_BOX = (28.865, 41.005, 28.895, 41.030)   # Gungoren yaklasik (ilce siniri yok -> dikdortgen)
+_L0, _A0, _L1, _A1 = C.BBOX
+if C.BBOX == (28.80, 40.99, 28.90, 41.07):
+    VAULT_BOX = (28.865, 41.005, 28.895, 41.030)   # Gungoren yaklasik (ilce siniri yok -> dikdortgen)
+else:                                              # baska alan: guneydogu kosesinde %25 x %25 kasa
+    VAULT_BOX = (_L0 + 0.70 * (_L1 - _L0), _A0 + 0.05 * (_A1 - _A0), _L0 + 0.95 * (_L1 - _L0), _A0 + 0.30 * (_A1 - _A0))
 SEED = C.SEED
 
 

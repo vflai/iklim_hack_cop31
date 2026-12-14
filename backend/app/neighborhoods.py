@@ -11,7 +11,8 @@ DISTRICTS = {"Bağcılar": (28.857, 41.040), "Esenler": (28.876, 41.043), "Güng
 
 
 def district_of(lon, lat):
-    return min(DISTRICTS, key=lambda d: (DISTRICTS[d][0] - lon) ** 2 + (DISTRICTS[d][1] - lat) ** 2)
+    d = min(DISTRICTS, key=lambda d: (DISTRICTS[d][0] - lon) ** 2 + (DISTRICTS[d][1] - lat) ** 2)
+    return d if (DISTRICTS[d][0] - lon) ** 2 + (DISTRICTS[d][1] - lat) ** 2 < 0.03 ** 2 else "Bölge"
 
 
 def polygons():

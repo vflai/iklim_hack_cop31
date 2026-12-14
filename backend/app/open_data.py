@@ -6,8 +6,10 @@ from rasterio.warp import reproject, Resampling
 from . import config as C, grid as G
 
 log = logging.getLogger("open_data")
+_clon, _clat = (C.BBOX[0] + C.BBOX[2]) / 2, (C.BBOX[1] + C.BBOX[3]) / 2
+_wl, _wo = int(_clat // 3) * 3, int(_clon // 3) * 3
 WC_URL = ("/vsicurl/https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/"
-          "ESA_WorldCover_10m_2021_v200_N39E027_Map.tif")
+          f"ESA_WorldCover_10m_2021_v200_{'N' if _wl >= 0 else 'S'}{abs(_wl):02d}{'E' if _wo >= 0 else 'W'}{abs(_wo):03d}_Map.tif")
 WP_URL = "https://data.worldpop.org/GIS/Population/Global_2000_2020_1km/2020/TUR/tur_ppp_2020_1km_Aggregated.tif"
 # WorldCover -> 7 sinif: 0 agac 1 cali 2 cim 3 tarim 4 yapilasmis 5 cipLak 6 su
 WC_MAP = {10: 0, 20: 1, 30: 2, 40: 3, 50: 4, 60: 5, 70: 5, 80: 6, 90: 2, 95: 0, 100: 2}
