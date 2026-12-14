@@ -31,6 +31,49 @@ def catalog():
             for g in layers.CATALOG]
 
 
+@app.get("/api/istanbul/districts")
+def ist_districts():
+    from . import regions
+    try:
+        return regions.districts()
+    except Exception as e:
+        raise HTTPException(502, str(e))
+
+
+@app.get("/api/regions")
+def regions_list():
+    from . import regions
+    return regions.listing()
+
+
+@app.post("/api/regions")
+def regions_start(body: dict):
+    from . import regions
+    try:
+        return regions.start(int(body["id"]), bool(body.get("demo")))
+    except (KeyError, ValueError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.middleware("http")
+async def region_proxy(request, call_next):
+    r = request.query_params.get("r")
+    path = request.url.path
+    if r and (path.startswith("/api/") or path.startswith("/tiles/")) and not path.startswith(("/api/regions", "/api/istanbul")):
+        from starlette.concurrency import run_in_threadpool
+        from . import regions
+        body = await request.body()
+        q = [(k, v) for k, v in request.query_params.multi_items() if k != "r"]
+        try:
+            content, code, ct, cc = await run_in_threadpool(regions.forward, r, request.method, path, q, body, request.headers.get("content-type"))
+        except KeyError:
+            return Response('{"detail":"bölge yok"}', 404, media_type="application/json")
+        except Exception as e:
+            return Response('{"detail":"bölge sunucusu: %s"}' % str(e)[:80].replace('"', ""), 502, media_type="application/json")
+        return Response(content, code, media_type=ct, headers={"Cache-Control": cc} if cc else None)
+    return await call_next(request)
+
+
 @app.get("/api/daily/dates")
 def daily_dates():
     from . import daily
