@@ -93,3 +93,14 @@ details summary{cursor:pointer;font-size:14.5px;color:var(--mute);margin:8px 0}
 .indet{animation:ind 1.4s ease-in-out infinite}@keyframes ind{0%{margin-left:-40%}100%{margin-left:100%}}
 
 .bar.big{height:12px;border-radius:7px}.jobcard{background:#fff;border:1.5px solid var(--black)}.jobcard b{font-weight:700}
+
+.actrow{display:flex;gap:8px;margin:0 0 12px;flex-wrap:wrap}.act{border:1px solid var(--line);background:rgba(255,255,255,.9);color:var(--ink);border-radius:999px;padding:10px 16px;font:inherit;font-size:14.5px;font-weight:700;cursor:pointer}.act.green{background:#16a34a;color:#fff;border-color:transparent}.act:disabled{opacity:.6}
+.exp-ov{position:fixed;inset:0;z-index:50;background:rgba(15,21,18,.45);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:18px}
+.exp{display:flex;width:min(1280px,100%);height:min(860px,100%);border-radius:24px;overflow:hidden;background:rgba(255,255,255,.94);box-shadow:0 30px 90px rgba(0,0,0,.35)}
+.exp-side{width:350px;flex:none;overflow:auto;padding:18px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:7px}.exp-h{display:flex;justify-content:space-between;align-items:center;font-size:20px;margin-bottom:4px}
+.exp-side .lbl{margin-top:8px;font-weight:700;font-size:12.5px;text-transform:uppercase;letter-spacing:.04em}
+.exp-prev{flex:1;background:#e5e9e4;display:flex;align-items:center;justify-content:center;padding:18px;position:relative;min-width:0}.exp-prev canvas{max-width:100%;max-height:100%;box-shadow:0 8px 30px rgba(0,0,0,.25);background:#fff}
+.exp-busy{position:absolute;top:22px;left:50%;transform:translateX(-50%);background:var(--black);color:#fff;border-radius:999px;padding:8px 16px;font-weight:600;z-index:2}
+.in{border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-size:14px;background:#fff;color:var(--ink)}.in.w{width:100%;resize:vertical}
+.cks{display:flex;flex-wrap:wrap;gap:4px 14px}.ck{display:flex;gap:6px;align-items:center;font-size:14px}
+@media(max-width:900px){.exp{flex-direction:column}.exp-side{width:auto;max-height:46%;border-right:0;border-bottom:1px solid var(--line)}}
