@@ -37,6 +37,10 @@ Prefetch yaklaşık 45 istek ve 3.800 PU harcar. İstekler `data/cache/quota.jso
 
 ## Başka bir bölge
 
+Arayüzde **Bölgeler** sekmesinden İstanbul'un 39 ilçesinden birini seçip analiz başlatabilirsin. Gerçek veri aylık Copernicus kotasından (PU) harcar; maliyet başlamadan önce gösterilir. "Örnek veriyle dene" kota harcamaz.
+
+Komut satırıyla:
+
 Herhangi bir alan (en fazla 25 × 25 km) için veri indirip modelleri eğitmek:
 
 ```powershell
