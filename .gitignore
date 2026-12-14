@@ -1,0 +1,16 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+frontend/dist/
+data/raw/
+data/cache/
+data/models/*.pkl
+data/models/*.txt
+data/derived/
+*.tif
+*.nc
+.pytest_cache/
+backend/.venv/
+.claude/
