@@ -58,6 +58,11 @@ def _fit(X, y):
     return {a: lgb.train({**QP, "objective": "quantile", "alpha": a}, lgb.Dataset(X, y), 200) for a in (0.1, 0.5, 0.9)}
 
 
+def level_sigma():
+    lv = [D.year_level(y) for y in D.observed_years()]
+    return float(np.std(lv))
+
+
 def backtest():
     X, y = _panel(2023, final=False)
     ms = _fit(X, y)
@@ -81,18 +86,21 @@ def backtest():
             continue
         obs = D.lst_obs(tgt).ravel(); ok = np.isfinite(obs) & dev & np.isfinite(base).all(1)
         Xh = with_h(base[ok], h, 0.03)
-        lv = D.year_level(2023) + 0.03 * h
+        lv = D.year_level(tgt)      # mekansal anomali uzayinda degerlendirme (duzey: sahne gunu gurultusu)
         lo, md, hi = (ms[a].predict(Xh) + l0[ok] + lv for a in (0.1, 0.5, 0.9))
         y_ = obs[ok]
         # hucre bazinda dogrusal trend baseline
         A = np.nan_to_num(allobs.reshape(len(xs), -1)[:, ok], nan=np.nanmean(allobs))
-        A = A - np.array([D.year_level(int(v)) for v in xs])[:, None] + D.year_level(2023)
+        A = A - np.array([D.year_level(int(v)) for v in xs])[:, None] + lv
         slope = ((xs - xs.mean())[:, None] * (A - A.mean(0))).sum(0) / ((xs - xs.mean()) ** 2).sum()
-        trend = A.mean(0) + slope * (tgt - xs.mean()) + 0.03 * h
-        out[tgt] = {"mae_m5": float(np.mean(np.abs(md - y_))), "mae_persistence": float(np.mean(np.abs(l0[ok] + D.year_level(2023) - y_))),
+        trend = A.mean(0) + slope * (tgt - xs.mean())
+        out[tgt] = {"mae_m5": float(np.mean(np.abs(md - y_))), "mae_persistence": float(np.mean(np.abs(l0[ok] + lv - y_))),
                     "mae_trend": float(np.mean(np.abs(trend - y_))),
                     "cover_raw": float(np.mean((y_ >= lo) & (y_ <= hi))),
-                    "cover_cqr": float(np.mean((y_ >= lo - qhat) & (y_ <= hi + qhat)))}
+                    "cover_cqr": float(np.mean((y_ >= lo - qhat) & (y_ <= hi + qhat))), "anomali_uzayi": True}
+        lvp = D.year_level(2023) + 0.03 * h; sg = level_sigma(); z = 1.2816
+        out[tgt]["mae_abs_level_forecast"] = float(np.mean(np.abs(md - lv + lvp - y_)))
+        out[tgt]["cover_abs"] = float(np.mean((y_ >= lo - lv + lvp - qhat - z * sg) & (y_ <= hi - lv + lvp + qhat + z * sg)))
     M.register("M5_forecast_backtest", out); return out
 
 
@@ -106,7 +114,7 @@ def train_final():
     for k, h in enumerate(HOR):
         Xh = with_h(base, h, rate)
         for j, a in enumerate((0.1, 0.5, 0.9)):
-            fut[k, j] = (ms[a].predict(np.nan_to_num(Xh)) + l0 + D.year_level(2025) + rate * h + (-qhat if a == .1 else qhat if a == .9 else 0)).reshape(G.H30, G.W30)
+            fut[k, j] = (ms[a].predict(np.nan_to_num(Xh)) + l0 + D.year_level(2025) + rate * h + (-qhat - 1.2816 * level_sigma() if a == .1 else qhat + 1.2816 * level_sigma() if a == .9 else 0)).reshape(G.H30, G.W30)
         fut[k, 0] = np.minimum(fut[k, 0], fut[k, 1]); fut[k, 2] = np.maximum(fut[k, 2], fut[k, 1])
     np.save(C.DERIVED / "forecast_bau.npy", fut)
     return {"rate_per_year": rate}

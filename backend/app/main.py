@@ -37,7 +37,7 @@ def tiles(layer: str, year: int, z: int, x: int, y: int, b: int = 2025, opacity:
         data = layers.tile(layer, year, z, x, y, b, opacity)
     except KeyError:
         raise HTTPException(404, "katman yok")
-    return Response(data, media_type="image/png", headers={"Cache-Control": "max-age=300"})
+    return Response(data, media_type="image/png", headers={"Cache-Control": "no-cache"})
 
 
 @functools.lru_cache(maxsize=1)
@@ -80,7 +80,7 @@ def summary(district: str = ""):
     att = {k: sum(r["attribution"]["components"][k] * r["area_km2"] for r in rows) / area for k in rows[0]["attribution"]["components"]}
     tot = sum(r["attribution"]["total"] * r["area_km2"] for r in rows) / area
     return {"district": district or "Pilot alan", "area_km2": area, "lst": ser[ys[-1]], "series": ser, "forecast": fut,
-            "change": ser[ys[-1]] - ser[ys[0]], "classes": classes, "tree_frac": w("tree_frac"), "built_frac": w("built_frac"),
+            "change": w("lst_change"), "classes": classes, "tree_frac": w("tree_frac"), "built_frac": w("built_frac"),
             "pop65_exposed_2030": sum(r["pop65"] for r in rows if r["forecast"]["2030"][1] > 43), "attribution": att, "attribution_total": tot,
             "hot_pct_2030": sum(r["area_km2"] for r in rows if r["forecast"]["2030"][1] > 43) / area * 100,
             "districts": sorted({r["district"] for r in _nb()["neighborhoods"]})}
@@ -125,6 +125,12 @@ def _pdp():
         t[:, F.NAMES.index("ndvi")] = np.maximum(t[:, F.NAMES.index("ndvi")], 0.1 + v)
         p = m2.bundle()["mean"].predict(t); out.append({"tree": float(v), "lst": float(p.mean()), "lo": float(np.percentile(p, 10)), "hi": float(np.percentile(p, 90))})
     return out
+
+
+@app.get("/api/tree_effect")
+def tree_effect():
+    from . import trees
+    return trees.effect()
 
 
 @app.get("/api/ale")

@@ -21,14 +21,14 @@ def product(year):
     except Exception:
         obs = np.full(pred.shape, np.nan, np.float32)
     ok = np.isfinite(obs)
-    lvl = D.year_level(year) if ok.sum() > 100 else float(np.nanmedian(pred))
+    lvl = D.year_level(year)
     lst = np.where(ok, obs, pred + lvl).astype("float32")
     np.savez_compressed(f, lst=lst, obs=ok); return lst, ok
 
 
-def evaluate(train_years=(2023, 2024, 2025), test_years=(2017, 2018, 2019, 2020)):
+def evaluate(train_years=(2023, 2024, 2025), test_years=(2017, 2020, 2021, 2022)):
     """Ters backtest: yalnizca yeni yillarla egit, eski yillari gozleme karsi yeniden olustur."""
-    avail = D.available_years()
+    avail = D.observed_years()
     tr = [y for y in train_years if y in avail]; te = [y for y in test_years if y in avail]
     if not te:
         return {"note": "test yillari icin gozlem yok"}

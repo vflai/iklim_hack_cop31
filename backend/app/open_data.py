@@ -49,7 +49,7 @@ def osm_neighborhoods():
     if f.exists():
         return json.loads(f.read_text(encoding="utf-8"))
     q = (f'[out:json][timeout:120];rel["boundary"="administrative"]["admin_level"="8"]'
-         f'({C.BBOX[1]-.02},{C.BBOX[0]-.02},{C.BBOX[3]+.02},{C.BBOX[2]+.02});out geom tags;')
+         f'({C.BBOX[1]-.02},{C.BBOX[0]-.02},{C.BBOX[3]+.02},{C.BBOX[2]+.02});out geom;')
     for u in ("https://overpass.openstreetmap.fr/api/interpreter", "https://overpass-api.de/api/interpreter"):
         try:
             r = requests.post(u, data={"data": q}, timeout=180, headers={"User-Agent": "serinkent/0.1"})

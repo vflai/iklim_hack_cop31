@@ -24,7 +24,7 @@ def polygons():
             if g.is_empty or g.area < 1e-6:
                 continue
             c = g.representative_point()
-            out.append((f["properties"]["name"], district_of(c.x, c.y), g))
+            out.append((f["properties"]["name"].replace(" Mahallesi", ""), district_of(c.x, c.y), g))
         if len(out) >= 5:
             return out, "OSM"
     out = []
@@ -80,7 +80,7 @@ def build(force=False):
         b_frac = float(built[m].mean())
         rows.append({"id": i + 1, "name": name, "district": dist, "area_km2": area_km2,
                      "lst": series[years[-1]], "lst_p90": float(np.nanpercentile(L[years[-1]][0][m], 90)),
-                     "lst_change": series[years[-1]] - series[years[0]], "series": series, "forecast": fut,
+                     "lst_change": (series[years[-1]] - D.year_level(years[-1])) - (series[years[0]] - D.year_level(years[0])), "series": series, "forecast": fut,
                      "tree_frac": t_frac, "built_frac": b_frac, "pop": float(pop[m].sum()), "pop65": float(p65[m].sum()),
                      "density": float(pop[m].sum() / max(area_km2, 1e-6)), "attribution": att,
                      "r3": bool((tree[m] >= 0.1).mean() >= 0.5), "r30": bool(t_frac >= 0.30),
@@ -100,4 +100,4 @@ def build(force=False):
         rows[k]["n"] = len(rows)
     out = {"source": src, "years": years, "neighborhoods": rows}
     f.write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
-    return out
+    return json.loads(f.read_text(encoding="utf-8"))
