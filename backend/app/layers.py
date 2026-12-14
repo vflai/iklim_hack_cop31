@@ -105,7 +105,27 @@ def array(layer, year, b=None):
 _cache = {}
 
 
-def tile(layer, year, z, x, y, b=None, opacity=0.85):
+_masks = {}
+
+
+def area_mask(area=""):
+    """10 m cozunurlukte alan maskesi (float 0-1). area: '' tum analiz alani | d:Ilce | n:id"""
+    if area in _masks:
+        return _masks[area]
+    from rasterio import features as rf
+    from . import neighborhoods
+    polys, _ = neighborhoods.polygons()
+    shapes = []
+    for i, (name, dist, g) in enumerate(polys):
+        if not area or (area.startswith("d:") and dist == area[2:]) or (area.startswith("n:") and str(i + 1) == area[2:]):
+            shapes.append((g, 1))
+    m = rf.rasterize(shapes, out_shape=(G.H10, G.W10), transform=G.T10, fill=0, dtype="uint8") if shapes else np.zeros((G.H10, G.W10), np.uint8)
+    from scipy.ndimage import gaussian_filter
+    _masks[area] = gaussian_filter(m.astype("float32"), 1.0)
+    return _masks[area]
+
+
+def tile(layer, year, z, x, y, b=None, opacity=0.85, area=""):
     key = (layer, year, b)
     if key not in _cache:
         if len(_cache) > 12:
@@ -119,6 +139,13 @@ def tile(layer, year, z, x, y, b=None, opacity=0.85):
     lat = np.degrees(np.arctan(np.sinh(np.pi * (1 - 2 * py))))
     LON, LAT = np.meshgrid(lon, lat)
     inside = (LON >= G.LON0) & (LON <= G.LON1) & (LAT >= G.LAT0) & (LAT <= G.LAT1)
+    if not inside.any():
+        return _blank()
+    am = area_mask(area)
+    mfx = (LON - G.LON0) / (G.LON1 - G.LON0) * G.W10 - .5
+    mfy = (G.LAT1 - LAT) / (G.LAT1 - G.LAT0) * G.H10 - .5
+    cover = np.where(inside, map_coordinates(am, [mfy, mfx], order=1, mode="nearest"), 0).astype("float32")
+    inside = cover > 0.02
     if not inside.any():
         return _blank()
     cat = isinstance(arr, tuple)
@@ -147,6 +174,7 @@ def tile(layer, year, z, x, y, b=None, opacity=0.85):
         rgba[..., 3] = (inside & np.isfinite(v)) * (255 * opacity * edge).astype(np.uint8)
         if layer == "scenario":
             rgba[..., 3] = np.where(v < -0.05, rgba[..., 3], 0)
+    rgba[..., 3] = (rgba[..., 3].astype("float32") * cover).astype(np.uint8)
     buf = io.BytesIO(); Image.fromarray(rgba, "RGBA").save(buf, "PNG"); return buf.getvalue()
 
 

@@ -38,7 +38,7 @@ def plantable(P):
     return (P[6] < 0.2) & (P[0] < 0.6) & ((P[4] + P[5] + P[2]) > 0.3)
 
 
-def run(budget=None, trees=None, mode="tree", assumptions=None, rounds=5, year=2025):
+def run(budget=None, trees=None, mode="tree", assumptions=None, rounds=5, year=2025, area=""):
     A = {**C.ASSUMPTIONS, **(assumptions or {})}
     P0, ix0 = _base(year)
     per_int = A["intervention_tree_gain"] * AREA / A["crown_area_m2"]          # agac / mudahale
@@ -46,6 +46,10 @@ def run(budget=None, trees=None, mode="tree", assumptions=None, rounds=5, year=2
         trees = (budget or 5e6) / A["tree_cost_try"]
     n_int = int(max(1, trees / per_int))
     can = plantable(P0)
+    if area:
+        from . import layers
+        am = layers.area_mask(area).reshape(G.H30, 3, G.W30, 3).mean((1, 3)) > 0.5
+        can = can & am
     protect = urban_growth.prob_by_2030() > 0.5
     pop, p65 = popdata.pop_grid(year), popdata.pop65(year)
     expo = ndi.uniform_filter(pop + (A["elderly_weight"] - 1) * p65, 5) * 25.0 / 25.0

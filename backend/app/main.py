@@ -32,9 +32,9 @@ def catalog():
 
 
 @app.get("/tiles/{layer}/{year}/{z}/{x}/{y}.png")
-def tiles(layer: str, year: int, z: int, x: int, y: int, b: int = 2025, opacity: float = 0.85):
+def tiles(layer: str, year: int, z: int, x: int, y: int, b: int = 2025, opacity: float = 0.85, area: str = ""):
     try:
-        data = layers.tile(layer, year, z, x, y, b, opacity)
+        data = layers.tile(layer, year, z, x, y, b, opacity, area)
     except KeyError:
         raise HTTPException(404, "katman yok")
     return Response(data, media_type="image/png", headers={"Cache-Control": "no-cache"})
@@ -63,9 +63,18 @@ def nbs(year: int = 2025):
     return {"type": "FeatureCollection", "source": d["source"], "features": feats}
 
 
+@app.get("/api/areas")
+def areas():
+    rows = _nb()["neighborhoods"]
+    ds = {}
+    for r in rows:
+        ds.setdefault(r["district"], []).append({"id": r["id"], "name": r["name"], "centroid": r["centroid"]})
+    return {"districts": [{"name": k, "neighborhoods": sorted(v, key=lambda a: a["name"])} for k, v in sorted(ds.items())]}
+
+
 @app.get("/api/summary")
-def summary(district: str = ""):
-    rows = [r for r in _nb()["neighborhoods"] if not district or r["district"] == district]
+def summary(district: str = "", nb: int = 0):
+    rows = [r for r in _nb()["neighborhoods"] if (not district or r["district"] == district) and (not nb or r["id"] == nb)]
     if not rows:
         raise HTTPException(404)
     area = sum(r["area_km2"] for r in rows)
@@ -79,7 +88,7 @@ def summary(district: str = ""):
         classes.append({"cls": c, "n": len(rr), "area_km2": sum(r["area_km2"] for r in rr), "pct": sum(r["area_km2"] for r in rr) / area * 100})
     att = {k: sum(r["attribution"]["components"][k] * r["area_km2"] for r in rows) / area for k in rows[0]["attribution"]["components"]}
     tot = sum(r["attribution"]["total"] * r["area_km2"] for r in rows) / area
-    return {"district": district or "Pilot alan", "area_km2": area, "lst": ser[ys[-1]], "series": ser, "forecast": fut,
+    return {"district": district or "Tüm bölge", "area_km2": area, "lst": ser[ys[-1]], "series": ser, "forecast": fut,
             "change": w("lst_change"), "classes": classes, "tree_frac": w("tree_frac"), "built_frac": w("built_frac"),
             "pop65_exposed_2030": sum(r["pop65"] for r in rows if r["forecast"]["2030"][1] > 43), "attribution": att, "attribution_total": tot,
             "hot_pct_2030": sum(r["area_km2"] for r in rows if r["forecast"]["2030"][1] > 43) / area * 100,
@@ -139,6 +148,7 @@ def ale():
 
 
 class ScenarioIn(BaseModel):
+    area: str = ""
     budget: float | None = None
     trees: int | None = None
     mode: str = "tree"
@@ -147,13 +157,39 @@ class ScenarioIn(BaseModel):
 
 @app.post("/api/scenario")
 def run_scenario(s: ScenarioIn):
-    r = scenario.run(budget=s.budget, trees=s.trees, mode=s.mode, assumptions=s.assumptions)
+    r = scenario.run(budget=s.budget, trees=s.trees, mode=s.mode, assumptions=s.assumptions, area=s.area)
     layers.set_scenario(r["dT"]); layers._cache.clear()
-    pts = np.argwhere(r["chosen"] == 1)
-    lon = G.LON0 + (pts[:, 1] + .5) / G.W30 * (G.LON1 - G.LON0); lat = G.LAT1 - (pts[:, 0] + .5) / G.H30 * (G.LAT1 - G.LAT0)
-    gj = {"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [float(a), float(b)]},
-                                                     "properties": {"dT": float(r["dT"][i, j])}} for (i, j), a, b in zip(pts[:600], lon[:600], lat[:600])]}
-    return {"kpi": r["kpi"], "points": gj, "assumptions": r["assumptions"]}
+    recs = recommendations(r)
+    return {"kpi": r["kpi"], "recommendations": recs, "assumptions": r["assumptions"]}
+
+
+@functools.lru_cache(maxsize=1)
+def _labels():
+    polys, _ = neighborhoods.polygons()
+    return neighborhoods.label_raster(polys), polys
+
+
+def recommendations(r):
+    """Mahalle bazinda oneri: neden burasi? sicaklik fazlasi, nufus, 65+, agac bosluğu."""
+    lab, polys = _labels()
+    nbs_ = {n["id"]: n for n in _nb()["neighborhoods"]}
+    pop, p65 = popdata.pop_grid(2025), popdata.pop65(2025)
+    lst, _ = hindcast.product(2025)
+    med = float(np.nanmedian(lst))
+    out = []
+    for i in np.unique(lab[(r["chosen"] == 1) & (lab > 0)]):
+        m = (lab == i); sel = m & (r["chosen"] == 1)
+        n = nbs_.get(int(i))
+        if not n:
+            continue
+        pc = float((pop[m] * -r["dT"][m]).sum())
+        out.append({"id": int(i), "name": n["name"], "district": n["district"], "centroid": n["centroid"],
+                    "trees": int(sel.sum() * C.ASSUMPTIONS["intervention_tree_gain"] * scenario.AREA / C.ASSUMPTIONS["crown_area_m2"]),
+                    "cells": int(sel.sum()), "dT": float(r["dT"][sel].mean()), "person_degC": pc,
+                    "excess": float(np.nanmean(lst[m]) - med), "tree_pct": n["tree_frac"] * 100,
+                    "pop": int(pop[m].sum()), "pop65": int(p65[m].sum())})
+    out.sort(key=lambda x: -x["person_degC"])
+    return out[:8]
 
 
 @app.get("/api/report/csv")

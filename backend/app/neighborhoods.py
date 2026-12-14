@@ -20,9 +20,11 @@ def polygons():
     if gj and gj["features"]:
         bb = box(*C.BBOX)
         for f in gj["features"]:
-            g = shape(f["geometry"]).intersection(bb)
-            if g.is_empty or g.area < 1e-6:
-                continue
+            g0 = shape(f["geometry"])
+            g = g0.intersection(bb)
+            if g.is_empty or g.area < 1e-6 or g.area / g0.area < 0.85:
+                continue              # veri alani disinda kalan mahalleler analiz edilmez
+            g = g0
             c = g.representative_point()
             out.append((f["properties"]["name"].replace(" Mahallesi", ""), district_of(c.x, c.y), g))
         if len(out) >= 5:
