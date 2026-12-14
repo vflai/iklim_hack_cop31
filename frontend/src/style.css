@@ -106,3 +106,5 @@ details summary{cursor:pointer;font-size:14.5px;color:var(--mute);margin:8px 0}
 @media(max-width:900px){.exp{flex-direction:column}.exp-side{width:auto;max-height:46%;border-right:0;border-bottom:1px solid var(--line)}}
 .hgrid i{display:flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:700;color:rgba(0,0,0,.55);font-style:normal}
 .card.act{cursor:pointer;padding:12px}.ah{display:flex;gap:10px;align-items:center}.an{width:28px;height:28px;border-radius:50%;background:var(--black);color:#fff;display:grid;place-items:center;font-weight:700;flex:none}.am{display:flex;flex-wrap:wrap;gap:4px 14px;margin:8px 0;font-size:13.5px;color:var(--mute)}.am b{color:var(--ink)}.aw{font-size:13.5px;line-height:1.45;display:grid;gap:3px}
+
+.why{display:flex;flex-direction:column;gap:4px;margin:10px 0;padding:12px 14px;border-radius:16px;background:rgba(22,163,74,.08);border:1px solid rgba(22,163,74,.18);font-size:13.5px;line-height:1.4;color:#2b3a34}.why b{font-size:14px;color:#0b193c}

@@ -372,10 +372,12 @@ export default function App() {
           {confirmD && <div className="card confirm">
             <div className="ctitle">{confirmD.name}: büyük analiz</div>
             <div className="lbl" style={{ marginBottom: 10 }}>{confirmD.w_km} × {confirmD.h_km} km. Gerçek uydu verisi ~{confirmD.est_pu.toLocaleString('tr-TR')} PU kota harcar (aylık ücretsiz hak 10.000 PU). Devam edilsin mi?</div>
+            <div className="why"><b>Neden zaman alıyor?</b><span>Seçtiğin ilçenin uydu görüntüleri şimdi Copernicus'tan indirilip modelle işleniyor. Proje yaklaşık 300 dakikada ayağa kaldırıldığı için İstanbul'un 39 ilçesinin tamamı önceden analiz edilmedi; her yeni ilçe ilk açılışta hesaplanır, sonra hazır gelir.</span></div>
             <div className="chips"><button className="chip on" onClick={() => startAuto(confirmD, true)}>Başlat</button><button className="chip" onClick={() => setConfirmD(null)}>Vazgeç</button></div></div>}
           {(() => { const jr = regions.find(r => r.slug === jobSlug); if (!jr) return null; const run = jr.state === 'running' || jr.state === 'queued'
             return <div className="card jobcard"><div className="ctitle">{jr.name} {run ? 'analiz ediliyor' : jr.state === 'error' ? 'analizi başarısız' : 'iptal edildi'}{run && <b>%{Math.round((jr.progress ?? 0) * 100)}</b>}</div>
               {run && <div className="bar big"><i style={{ width: Math.max(3, (jr.progress ?? 0) * 100) + '%', background: 'var(--black)' }} /></div>}
+              {run && <div className="why"><b>Neden zaman alıyor?</b><span>Seçtiğin ilçenin uydu görüntüleri şimdi Copernicus'tan indirilip modelle işleniyor. Proje yaklaşık 300 dakikada ayağa kaldırıldığı için İstanbul'un 39 ilçesinin tamamı önceden analiz edilmedi; her yeni ilçe ilk açılışta hesaplanır, sonra hazır gelir.</span></div>}
               <div className="lbl" style={{ margin: '8px 0' }}>{jr.step}{run && !jr.demo ? ` · kota ~${jr.est_pu.toLocaleString('tr-TR')} PU` : ''}</div>
               <div className="chips">{run ? <button className="chip" onClick={() => cancelJob(jr.slug)}>İptal</button> : <><button className="chip on" onClick={() => startAuto({ id: jr.id, w_km: 0, h_km: 0, est_pu: jr.est_pu, name: jr.name })}>Tekrar dene</button><button className="chip" onClick={() => setJob('')}>Kapat</button></>}</div></div> })()}
           <div className="actrow">
@@ -496,7 +498,7 @@ export default function App() {
         const place = nbSel ? nbName(nbSel) + ' Mah. / ' + district : district ? district + ' İlçesi' : 'İstanbul'
         const f = bnd?.districts.features.find((x: Any) => x.properties.name === district)
         const bb = f ? bounds(f.geometry) : null
-        const pal = tmode === 'day' ? (dayLayer === 'd_ndvi' ? ['#a50026', '#f46d43', '#fee08b', '#d9ef8b', '#66bd63', '#1a9850', '#006837'] : dayLayer === 'd_thermal' ? ['#30123b', '#4662d8', '#36aaf9', '#1ae4b6', '#a4fc3c', '#faba39', '#e4460a', '#7a0403'] : null) : legend?.palette
+        const pal = tmode === 'day' ? (dayLayer === 'd_ndvi' ? ['#a50026', '#f46d43', '#fee08b', '#d9ef8b', '#66bd63', '#1a9850', '#006837'] : dayLayer === 'd_thermal' ? ['#5e4fa2', '#3288bd', '#66c2a5', '#e6f598', '#fee08b', '#fdae61', '#f46d43', '#9e0142'] : null) : legend?.palette
         const lg = pal ? { palette: pal, min: tmode === 'day' ? (dayLayer === 'd_ndvi' ? '-0,1' : dinfo?.lo ?? '') : legend.min, max: tmode === 'day' ? (dayLayer === 'd_ndvi' ? '0,8' : dinfo?.hi ?? '') : legend.max, label: lbl } : null
         const when = tmode === 'day' ? `${fmtDay(day)} tarihli uydu görüntüsü` : `${year} yaz ortalaması`
         const info = ['Konu: ' + lbl, 'Zaman: ' + when, 'Kaynak: Sentinel-2 L2A, Landsat 8/9 (Copernicus CDSE)', 'Çözünürlük: 10 m görsel, 30 m analiz', 'Koordinat sistemi: WGS 84, Web Mercator (EPSG:3857)', 'Altlık: © OpenStreetMap, © CARTO'].join('\n')
@@ -509,7 +511,7 @@ export default function App() {
         <div className="lbl" style={{ display: 'flex', justifyContent: 'space-between' }}><span>{legend.min}</span><span>{legend.max}</span></div></div>}
 
       {tmode === 'day' && rArea && dayLayer !== 'd_truecolor' && dayLayer !== 'hires' && <div className="lg"><div className="lbl">{dayLayer === 'd_ndvi' ? 'NDVI' : 'Yüzey sıcaklığı (°C)'}</div>
-        <div className="legend">{(dayLayer === 'd_ndvi' ? ['#a50026', '#f46d43', '#fee08b', '#d9ef8b', '#66bd63', '#1a9850', '#006837'] : ['#30123b', '#4662d8', '#36aaf9', '#1ae4b6', '#a4fc3c', '#faba39', '#e4460a', '#7a0403']).map(c => <i key={c} style={{ background: c }} />)}</div>
+        <div className="legend">{(dayLayer === 'd_ndvi' ? ['#a50026', '#f46d43', '#fee08b', '#d9ef8b', '#66bd63', '#1a9850', '#006837'] : ['#5e4fa2', '#3288bd', '#66c2a5', '#e6f598', '#fee08b', '#fdae61', '#f46d43', '#9e0142']).map(c => <i key={c} style={{ background: c }} />)}</div>
         <div className="lbl" style={{ display: 'flex', justifyContent: 'space-between' }}><span>{dayLayer === 'd_ndvi' ? '-0,1' : fmt(dinfo?.lo, 0)}</span><span>{dayLayer === 'd_ndvi' ? '0,8' : fmt(dinfo?.hi, 0)}</span></div></div>}
       <div className="time">
         {tmode === 'year' ? <>
