@@ -29,7 +29,7 @@ CATALOG = [
 ]
 SPEC = {  # palet, vmin, vmax
     "ndvi": ("RdYlGn", -0.1, 0.8), "ndbi": ("RdYlBu_r", -0.5, 0.3), "ndwi": ("Blues", -0.6, 0.3), "albedo": ("magma", 0.05, 0.35),
-    "lst": ("turbo", 27, 41), "apparent": ("turbo", 30, 42), "growth2030": ("YlOrRd", 0, 0.6), "fc_p50": ("turbo", 27, 41),
+    "lst": ("Spectral_r", 27, 41), "apparent": ("Spectral_r", 30, 42), "growth2030": ("YlOrRd", 0, 0.6), "fc_p50": ("Spectral_r", 27, 41),
     "fc_unc": ("viridis", 0, 6), "dlst": ("coolwarm", -5, 5), "dndvi": ("RdYlGn", -0.3, 0.3), "greenloss": ("Reds", 0, 0.5),
     "newbuilt": ("Oranges", 0, 0.8), "pop": ("YlGnBu", 0, 60), "pop65": ("YlGnBu", 0, 6), "scenario": ("Blues_r", -2.5, 0)}
 RGB = {"truecolor": ("b4", "b3", "b2"), "falseir": ("b8", "b4", "b3"), "swir": ("b12", "b11", "b4"), "veghealth": ("b11", "b8", "b2")}
@@ -189,7 +189,9 @@ def tile(layer, year, z, x, y, b=None, opacity=0.85, area=""):
 def _dspec(layer, a):
     if layer == "d_ndvi":
         return "RdYlGn", -0.1, 0.8
-    return "turbo", float(np.nanpercentile(a, 2)), float(np.nanpercentile(a, 98))
+    lo, hi = float(np.nanpercentile(a, 5)), float(np.nanpercentile(a, 95))
+    lo = min(max(lo, 5.0), 38.0); hi = min(max(hi, lo + 6.0), 60.0)
+    return "Spectral_r", lo, hi
 
 
 def _blank():
