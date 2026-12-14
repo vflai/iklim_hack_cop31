@@ -4,6 +4,7 @@ import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip 
 import { CENTER, HEAT, HEAT_NAMES, fmt, j } from './api'
 
 type Any = any
+const SESSION = Date.now()
 const TABS = ['Genel', 'Değişim', 'Tahmin', 'Senaryo', 'Mahalleler', 'Rapor']
 const VIEWS = ['Isı sınıfı', 'Kırılganlık', '3-30-300', 'Değişim', 'Senaryo ΔT', 'Kapalı']
 const PERIODS = ['Yaz Ortalaması', 'Haziran', 'Temmuz', 'Ağustos']
@@ -14,7 +15,7 @@ export default function App() {
   const [layer, setLayer] = useState('lst')
   const [year, setYear] = useState(2025)
   const [yearB, setYearB] = useState(2017)
-  const [view, setView] = useState('Isı sınıfı')
+  const [view, setView] = useState('Kapalı')
   const [tab, setTab] = useState('Genel')
   const [district, setDistrict] = useState('')
   const [sum, setSum] = useState<Any>(null)
@@ -36,6 +37,7 @@ export default function App() {
   const [mode, setMode] = useState('tree')
   const [ass, setAss] = useState<Any>({})
   const [ale, setAle] = useState<Any[]>([])
+  const [te, setTe] = useState<Any>(null)
   const [play, setPlay] = useState(false)
   const [tip, setTip] = useState<Any>(null)
   const [zoom, setZoom] = useState(12)
@@ -52,6 +54,7 @@ export default function App() {
     j('/api/status').then(setSt).catch(() => flash('Sunucuya ulaşılamadı'))
     j('/api/layers').then(setCat).catch(() => {})
     j('/api/ale').then(setAle).catch(() => {})
+    j('/api/tree_effect').then(setTe).catch(() => {})
   }, [])
   useEffect(() => { setSum(null); j('/api/summary?district=' + encodeURIComponent(district)).then(setSum).catch(() => flash('Özet yüklenemedi')) }, [district])
   useEffect(() => { j('/api/neighborhoods?year=' + year).then(setNb).catch(() => flash('Mahalleler yüklenemedi')) }, [year, scen])
@@ -68,7 +71,7 @@ export default function App() {
   // harita kurulumu
   useEffect(() => {
     if (!st || !mapEl.current || map.current) return
-    const m = new maplibregl.Map({ container: mapEl.current, style: baseStyle as Any, center: CENTER, zoom: 12.3, attributionControl: { compact: true } })
+    const m = new maplibregl.Map({ container: mapEl.current, style: baseStyle as Any, center: CENTER, zoom: 12.6, minZoom: 10, maxZoom: 18, attributionControl: { compact: true } })
     map.current = m
     m.on('zoom', () => setZoom(m.getZoom()))
     m.on('click', async (e) => {
@@ -101,7 +104,7 @@ export default function App() {
     const go = () => {
       if (m.getLayer('lyr')) m.removeLayer('lyr')
       if (m.getSource('lyr')) m.removeSource('lyr')
-      m.addSource('lyr', { type: 'raster', tiles: [`${location.origin}/tiles/${lyr}/${y}/{z}/{x}/{y}.png?b=${b}&opacity=1`], tileSize: 256 })
+      m.addSource('lyr', { type: 'raster', tiles: [`${location.origin}/tiles/${lyr}/${y}/{z}/{x}/{y}.png?b=${b}&opacity=1&v=${SESSION}`], tileSize: 256 })
       m.addLayer({ id: 'lyr', type: 'raster', source: 'lyr', paint: { 'raster-opacity': opacity, 'raster-fade-duration': 150 } }, m.getLayer('nb-fill') ? 'nb-fill' : undefined)
     }
     if (m.isStyleLoaded()) go(); else m.once('load', go)
@@ -131,7 +134,7 @@ export default function App() {
         m.addLayer({ id: 'nb-line', type: 'line', source: 'nb', paint: { 'line-color': '#ffffff', 'line-width': 1.5 } })
       }
       m.setLayoutProperty('nb-fill', 'visibility', view === 'Kapalı' || layer === 'lst' && false ? 'none' : 'visible')
-      m.setLayoutProperty('nb-line', 'visibility', view === 'Kapalı' ? 'none' : 'visible')
+      m.setLayoutProperty('nb-line', 'visibility', 'visible'); m.setPaintProperty('nb-line', 'line-opacity', view === 'Kapalı' ? 0.45 : 1); m.setPaintProperty('nb-line', 'line-width', view === 'Kapalı' ? 0.8 : 1.5)
     }
     if (m.isStyleLoaded()) go(); else m.once('load', go)
   }, [nb, view, st])
@@ -152,7 +155,7 @@ export default function App() {
 
   const yt = (y: number) => st?.years?.find((a: Any) => a.year === y)?.type ?? ''
   const tchip = (t: string) => <span className={'badge ' + (t === 'Gözlem' ? 'good' : t === 'ML tahmin' ? 'bad' : 'gray')}>{t}</span>
-  const m = (k: string) => st?.metrics?.[k]
+  const m = (k: string) => st?.metrics?.[k]?.metrics
   const flyTo = (c: number[]) => map.current?.flyTo({ center: c as [number, number], zoom: 14.2 })
 
   const runScenario = async () => {
@@ -221,6 +224,16 @@ export default function App() {
                 <div className="bar"><i style={{ width: c.pct + '%', background: HEAT[c.cls] }} /></div><b style={{ width: 46, textAlign: 'right' }}>%{fmt(c.pct, 0)}</b></div>)}
               <div className="row"><span>Ortalama yüzey sıcaklığı</span><b style={{ marginLeft: 'auto' }}>{fmt(sum.lst)} °C {mt2 && <span className="lbl">± {fmt(mt2.cv.blend.mae[0])}</span>}</b></div>
               <div className="row"><span>Ağaç / yapılaşma</span><b style={{ marginLeft: 'auto' }}>%{fmt(sum.tree_frac * 100)} / %{fmt(sum.built_frac * 100, 0)}</b></div>
+              {te && <div style={{ marginTop: 10, background: '#f0fdf4', borderRadius: 10, padding: 10 }}>
+                <div className="lbl">Ağaç segmentasyonu ve etkisi (10 m, {te.year})</div>
+                <div style={{ fontSize: 12, margin: '4px 0' }}>%{fmt(te.coverage_pct)} ağaç örtüsü · {te.segments.toLocaleString('tr-TR')} parça · {fmt(te.area_ha, 0)} ha<br />
+                  Ağaçlı alan, ağaçsız alandan <b>{fmt(te.cooling_inside_vs_outside, 1)} °C</b> daha serin
+                  <button className="chip" style={{ marginLeft: 6 }} onClick={() => setLayer('trees')}>Haritada göster</button></div>
+                <div style={{ height: 110 }}><ResponsiveContainer><ComposedChart data={te.profile}>
+                  <XAxis dataKey="label" fontSize={9} /><YAxis domain={['auto', 'auto']} fontSize={10} width={28} /><RTip formatter={(v: Any) => fmt(v) + ' °C'} />
+                  <Line dataKey="lst" stroke="#15803d" strokeWidth={2} name="Ağaçtan uzaklık → LST" /></ComposedChart></ResponsiveContainer></div>
+                {te.classes.filter((c: Any) => c.n > 0).map((c: Any) => <div className="kpi" key={c.name}><span>{c.name} · {c.n} parça</span><b>−{fmt(c.cooling, 1)} °C</b></div>)}
+                <div className="foot">Serinleme = ağaç parçasının çevresindeki 10–60 m halka ile parça içi LST farkı.</div></div>}
               <div style={{ marginTop: 10, background: '#f9fafb', borderRadius: 10, padding: 10 }}>
                 <div className="lbl">Model güveni</div>
                 {mt2 ? <div style={{ fontSize: 12, marginTop: 4 }}>CV MAE <b>{fmt(mt2.cv.blend.mae[0], 2)} °C</b> · kapsama (P10–P90) <b>%{fmt(mt2.cqr_coverage * 100, 0)}</b><br />
