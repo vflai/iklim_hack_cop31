@@ -7,6 +7,9 @@ from pydantic import BaseModel
 from . import config as C, copernicus as cp, grid as G, dataset as D, features as F, layers, scenario, neighborhoods, popdata
 from .models import common as M, landcover, lst as m2, hindcast, forecast, attribution
 
+from . import fetch_models
+fetch_models.ensure()
+
 app = FastAPI(title="SerinKent")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
