@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import maplibregl from 'maplibre-gl'
 import { Area, Bar, BarChart, Cell, CartesianGrid, ComposedChart, Line, Pie, PieChart, ResponsiveContainer, Tooltip as RTip, XAxis, YAxis } from 'recharts'
-import { HEAT, HEAT_NAMES, fmt, j } from './api'
+import { HEAT, HEAT_NAMES, fmt, j, setRegion, withRegion } from './api'
 
 type Any = any
 const SESSION = Date.now()
-const NAV: [string, string][] = [['Genel', '🗺'], ['Değişim', '◔'], ['Tahmin', '↗'], ['Senaryo', '🌳'], ['Mahalleler', '☰'], ['Rapor', '⇩']]
+const NAV: [string, string][] = [['Genel', '🗺'], ['Bölgeler', '◎'], ['Değişim', '◔'], ['Tahmin', '↗'], ['Senaryo', '🌳'], ['Mahalleler', '☰'], ['Rapor', '⇩']]
 const VIEWS = ['Isı sınıfı', 'Kırılganlık', '3-30-300', 'Değişim', 'Kapalı']
 const VECS: [string, string, string][] = [['trees', 'Ağaç', '#22c55e'], ['green', 'Yeşil alan', '#a3e635'], ['moist', 'Nemli alan', '#38bdf8']]
 const pad = () => { const w = window.innerWidth; return { left: Math.min(470, w * 0.45), top: 60, right: 80, bottom: 150 } }
@@ -81,6 +81,12 @@ export default function App() {
   const [dates, setDates] = useState<Any>(null)
   const [dinfo, setDinfo] = useState<Any>(null)
   const [calOpen, setCalOpen] = useState(false)
+  const [region, setReg] = useState('')
+  const [regions, setRegions] = useState<Any[]>([])
+  const [ist, setIst] = useState<Any[]>([])
+  const [rq, setRq] = useState('')
+  const [rdemo, setRdemo] = useState(false)
+  const [confirmD, setConfirmD] = useState<Any>(null)
   const mapEl = useRef<HTMLDivElement>(null)
   const map2El = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
@@ -93,14 +99,14 @@ export default function App() {
   const flash = (m: string) => { setErr(m); setTimeout(() => setErr(''), 4000) }
 
   useEffect(() => {
-    j('/api/status').then(setSt).catch(() => flash('Sunucuya ulaşılamadı'))
+    if (!region) j('/api/status').then(setSt).catch(() => flash('Sunucuya ulaşılamadı'))
     j('/api/layers').then(setCat).catch(() => {})
     j('/api/areas').then(d => setAreas(d.districts)).catch(() => {})
     j('/api/boundaries').then(setBnd).catch(() => {})
     j('/api/tree_effect').then(setTe).catch(() => {})
-  }, [])
-  useEffect(() => { setSum(null); j(`/api/summary?district=${encodeURIComponent(district)}&nb=${nbSel}`).then(setSum).catch(() => flash('Özet yüklenemedi')) }, [district, nbSel])
-  useEffect(() => { j('/api/neighborhoods?year=' + year).then(setNb).catch(() => flash('Mahalleler yüklenemedi')) }, [year, scen])
+  }, [region])
+  useEffect(() => { setSum(null); j(`/api/summary?district=${encodeURIComponent(district)}&nb=${nbSel}`).then(setSum).catch(() => flash('Özet yüklenemedi')) }, [district, nbSel, region])
+  useEffect(() => { j('/api/neighborhoods?year=' + year).then(setNb).catch(() => flash('Mahalleler yüklenemedi')) }, [year, scen, region])
 
   const baseStyle = useMemo(() => {
     const k = st?.maptiler
@@ -184,13 +190,13 @@ export default function App() {
       if (m.getLayer('lyr')) m.removeLayer('lyr')
       if (m.getSource('lyr')) m.removeSource('lyr')
       if (!a) return
-      const url = lyr.startsWith('d_') ? `${location.origin}/tiles/daily/${lyr}/${y}/{z}/{x}/{y}.png?opacity=1&area=${encodeURIComponent(a)}` : `${location.origin}/tiles/${lyr}/${y}/{z}/{x}/{y}.png?b=${b}&opacity=1&v=${SESSION}&area=${encodeURIComponent(a)}`
+      const url = lyr.startsWith('d_') ? `${location.origin}/tiles/daily/${lyr}/${y}/{z}/{x}/{y}.png?opacity=1&area=${encodeURIComponent(a)}${region ? '&r=' + region : ''}` : `${location.origin}/tiles/${lyr}/${y}/{z}/{x}/{y}.png?b=${b}&opacity=1&v=${SESSION}&area=${encodeURIComponent(a)}${region ? '&r=' + region : ''}`
       m.addSource('lyr', { type: 'raster', tiles: [url], tileSize: 256 })
       m.addLayer({ id: 'lyr', type: 'raster', source: 'lyr', paint: { 'raster-opacity': opacity, 'raster-fade-duration': 150 } }, m.getLayer('nb-fill') ? 'nb-fill' : undefined)
     }
     if (m.getStyle()) go(); else m.once('style.load', go)
   }
-  useEffect(() => { if (mapReady) setRaster(map.current, tmode === 'day' ? dayLayer : layer, tmode === 'day' ? day : year, yearB, rArea) }, [layer, year, yearB, rArea, mapReady, scen, tmode, dayLayer, day])
+  useEffect(() => { if (mapReady) setRaster(map.current, tmode === 'day' ? dayLayer : layer, tmode === 'day' ? day : year, yearB, rArea) }, [layer, year, yearB, rArea, mapReady, scen, tmode, dayLayer, day, region])
   useEffect(() => { if (tmode === 'day' && !dates) j('/api/daily/dates').then(d => { setDates(d); if (d.latest?.s2) setDay(d.latest.s2) }).catch(() => flash('Günlük veri listesi alınamadı')) }, [tmode])
   useEffect(() => { if (tmode !== 'day' || !rArea) return; setDinfo({ loading: true }); j(`/api/daily/info?layer=${dayLayer}&date=${day}`).then(setDinfo).catch(() => { setDinfo(null); flash('Bu tarih için görüntü alınamadı') }) }, [tmode, dayLayer, day, rArea])
   useEffect(() => { if (map.current?.getLayer('lyr')) map.current.setPaintProperty('lyr', 'raster-opacity', opacity) }, [opacity])
@@ -209,7 +215,7 @@ export default function App() {
         m.addLayer({ id, type: 'fill', source: id, paint: { 'fill-color': col, 'fill-opacity': 0.72, 'fill-outline-color': col } }, m.getLayer('nb-line') ? 'nb-line' : undefined)
       }).catch(() => {})
     })
-  }, [rArea, vec, mapReady])
+  }, [rArea, vec, mapReady, region])
 
   // karşılaştırma
   useEffect(() => {
@@ -234,6 +240,23 @@ export default function App() {
     scen.recommendations.forEach((r: Any, i: number) => { const el = document.createElement('div'); el.className = 'pin'; el.textContent = String(i + 1); markers.current.push(new maplibregl.Marker({ element: el }).setLngLat(r.centroid).addTo(map.current!)) })
   }, [scen])
 
+  const refreshRegions = () => j('/api/regions').then(setRegions).catch(() => {})
+  useEffect(() => { refreshRegions() }, [])
+  useEffect(() => { if (tab === 'Bölgeler' && !ist.length) j('/api/istanbul/districts').then(setIst).catch(() => flash('İlçe listesi alınamadı (Overpass)')) }, [tab])
+  useEffect(() => { if (!regions.some(r => r.state === 'running' || r.state === 'queued')) return; const t = setInterval(refreshRegions, 4000); return () => clearInterval(t) }, [regions])
+  const openRegion = (r: Any | null) => {
+    const slug = r ? r.slug : ''
+    setRegion(slug); setReg(slug); setDistrict(''); setNbSel(0); setPt(null); setScen(null); setSum(null)
+    if (!r) j('/api/status').then(setSt)
+    const bb = r ? r.bbox : st?.bbox
+    if (bb && map.current) map.current.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: pad(), duration: 900 })
+    setTab('Genel')
+  }
+  const startRegion = async (d: Any, demo: boolean) => {
+    setConfirmD(null)
+    try { await j('/api/regions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: d.id, demo }) }); refreshRegions() }
+    catch (e: any) { flash(e.message ?? 'Analiz başlatılamadı') }
+  }
   const yt = (y: number) => st?.years?.find((a: Any) => a.year === y)?.type ?? ''
   const tchip = (t: string) => <span className={'badge ' + (t === 'Gözlem' ? 'good' : t === 'ML tahmin' ? 'bad' : 'gray')}>{t}</span>
   const m = (k: string) => st?.metrics?.[k]?.metrics
@@ -285,15 +308,32 @@ export default function App() {
       <div className="panel">
         <div className="head">{(district || nbSel) ? <button onClick={back}>←</button> : null}<h1>{title}</h1>
           {sum && sum.change != null && <span className={'badge ' + (sum.change > 0 ? 'bad' : 'good')}>{sum.change > 0 ? '+' : ''}{fmt(sum.change)} °C</span>}</div>
-        <div className="crumb"><b style={{ cursor: 'pointer' }} onClick={() => { setDistrict(''); setNbSel(0) }}>İstanbul</b>{district && <> › <b style={{ cursor: 'pointer' }} onClick={() => setNbSel(0)}>{district}</b></>}{nbSel ? <> › {nbName(nbSel)}</> : null} · {year} yaz ortalaması</div>
+        <div className="crumb"><b style={{ cursor: 'pointer' }} onClick={() => { setDistrict(''); setNbSel(0) }}>İstanbul</b>{district && <> › <b style={{ cursor: 'pointer' }} onClick={() => setNbSel(0)}>{district}</b></>}{nbSel ? <> › {nbName(nbSel)}</> : null} · {year} yaz ortalaması{region ? ' · ' + (regions.find(r => r.slug === region)?.name ?? '') : ''}</div>
         <div className="pills">{VIEWS.map(v => <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{v === 'Kapalı' ? 'Hepsi' : v}</button>)}</div>
         <div className="body">
           {!district && tab === 'Genel' && <div className="lbl" style={{ marginBottom: 10 }}>Haritadan bir ilçeye tıkla ya da seç; uydu verisi yalnızca seçtiğin bölge için yüklenir.</div>}
-          <div className="chips" style={{ marginBottom: 12 }}>
+          {tab !== 'Bölgeler' && <div className="chips" style={{ marginBottom: 12 }}>
             <select className="chip" value={district} onChange={e => e.target.value ? pickDistrict(e.target.value) : (setDistrict(''), setNbSel(0))}><option value="">İlçe seç</option>{areas.map((d: Any) => <option key={d.name}>{d.name}</option>)}</select>
             {district && <select className="chip" value={nbSel} onChange={e => { const id = +e.target.value; setNbSel(id); const n = areas.flatMap((d: Any) => d.neighborhoods).find((x: Any) => x.id === id); if (n) flyTo(n.centroid) }}><option value={0}>Mahalle seç</option>{areas.find((d: Any) => d.name === district)?.neighborhoods.map((n: Any) => <option key={n.id} value={n.id}>{n.name}</option>)}</select>}
-          </div>
-          {!sum ? <><div className="skel" /><div className="skel" /><div className="skel" /></> : <>
+          </div>}
+          {tab === 'Bölgeler' ? <div>
+            {confirmD && <div className="card confirm">
+              <div className="ctitle">{confirmD.name} analizi</div>
+              <div className="lbl" style={{ marginBottom: 10 }}>{confirmD.w_km} × {confirmD.h_km} km · gerçek Sentinel-2 / Landsat 2017–2025 indirilir, modeller eğitilir (yaklaşık {Math.max(5, Math.round(confirmD.est_pu / 120))}–{Math.max(10, Math.round(confirmD.est_pu / 60))} dk). Tahmini kota: <b style={{ color: 'var(--ink)' }}>~{confirmD.est_pu.toLocaleString('tr-TR')} PU</b> (aylık ücretsiz hakkın 10.000 PU'su).</div>
+              <div className="chips"><button className="chip on" onClick={() => startRegion(confirmD, false)}>Gerçek veriyle başlat</button><button className="chip" onClick={() => startRegion(confirmD, true)}>Örnek veriyle dene</button><button className="chip" onClick={() => setConfirmD(null)}>Vazgeç</button></div></div>}
+            <div className="ctitle">Bölgelerim</div>
+            <div className={'reg' + (!region ? ' act' : '')}><div><b>Pilot alan</b><div className="lbl">Bağcılar · Esenler · Güngören · Bahçelievler</div></div>{!region ? <span className="badge good">Açık</span> : <button className="chip sm" onClick={() => openRegion(null)}>Aç</button>}</div>
+            {regions.map(r => <div key={r.slug} className={'reg' + (region === r.slug ? ' act' : '')}><div style={{ flex: 1, minWidth: 0 }}><b>{r.name}{r.demo ? ' (örnek veri)' : ''}</b>
+              <div className="lbl">{r.state === 'ready' ? 'Hazır' : r.state === 'error' ? r.step : r.step + '…'}</div>
+              {(r.state === 'running' || r.state === 'queued') && <div className="bar" style={{ marginTop: 6 }}><i className="indet" style={{ width: '40%', background: 'var(--accent)' }} /></div>}</div>
+              {r.state === 'ready' ? (region === r.slug ? <span className="badge good">Açık</span> : <button className="chip sm" onClick={() => openRegion(r)}>Aç</button>) : r.state === 'error' ? <span className="badge bad">Hata</span> : <span className="badge gray">Sürüyor</span>}</div>)}
+            <div className="ctitle" style={{ marginTop: 16 }}>İstanbul ilçeleri <span className="lbl">{ist.length || ''}</span></div>
+            <input className="search" placeholder="İlçe ara…" value={rq} onChange={e => setRq(e.target.value)} />
+            {!ist.length && <><div className="skel" /><div className="skel" /></>}
+            {ist.filter(d => d.name.toLocaleLowerCase('tr').includes(rq.toLocaleLowerCase('tr'))).map(d => { const big = Math.max(d.w_km, d.h_km) > 25; const have = regions.find(r => r.id === d.id && !r.demo)
+              return <div className="reg" key={d.id}><div style={{ flex: 1 }}><b>{d.name}</b><div className="lbl">{d.w_km} × {d.h_km} km · ~{d.est_pu.toLocaleString('tr-TR')} PU</div></div>
+                {have ? <span className="badge good">{have.state === 'ready' ? 'Hazır' : 'Sürüyor'}</span> : big ? <span className="badge gray">Çok büyük</span> : <button className="chip sm" onClick={() => setConfirmD(d)}>Analiz et</button>}</div> })}
+          </div> : !sum ? <><div className="skel" /><div className="skel" /><div className="skel" /></> : <>
             {tab === 'Genel' && <>
               <div className="kpis">
                 <Kpi cls="k1" label="Yüzey sıcaklığı" val={fmt(sum.lst)} unit="°C" delta={sum.change} sub="2017'ye göre" />

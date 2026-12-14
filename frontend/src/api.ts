@@ -1,5 +1,8 @@
+let REGION = ''
+export const setRegion = (r: string) => { REGION = r }
+export const withRegion = (u: string) => REGION && !u.startsWith('/api/regions') && !u.startsWith('/api/istanbul') ? u + (u.includes('?') ? '&' : '?') + 'r=' + REGION : u
 export const j = async (u: string, init?: RequestInit) => {
-  const r = await fetch(u, init)
+  const r = await fetch(withRegion(u), init)
   if (!r.ok) throw new Error(`İstek başarısız (${r.status})`)
   return r.json()
 }
