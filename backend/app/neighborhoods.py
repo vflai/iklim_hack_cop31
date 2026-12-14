@@ -23,9 +23,48 @@ def _district_poly():
     return _DPOLY
 
 
+_GEOMS = None
+
+
+def _district_geoms():
+    """Analiz alanina degen ilcelerin OSM siniri (bir kez indirilir, onbellege alinir)."""
+    global _GEOMS
+    if _GEOMS is not None:
+        return _GEOMS
+    _GEOMS = {}
+    try:
+        from . import regions, open_data as OD
+        from shapely.geometry import box as _box
+        bb = _box(*C.BBOX)
+        for d in regions.districts():
+            if not _box(*d["bbox"]).intersects(bb):
+                continue
+            f = C.CACHE / f"distgeom_{d['id']}.json"
+            if f.exists():
+                gj = json.loads(f.read_text(encoding="utf-8"))
+            else:
+                gj = OD._rel_to_geojson(regions._op(f"[out:json][timeout:90];rel({d['id']});out geom;")["elements"])
+                f.write_text(json.dumps(gj), encoding="utf-8")
+            from shapely.ops import unary_union
+            _GEOMS[d["name"]] = unary_union([shape(x["geometry"]) for x in gj["features"]]).buffer(0)
+    except Exception:
+        _GEOMS = {}
+    return _GEOMS
+
+
 def district_of(lon, lat):
     if _DIST:
         return _DIST
+    from shapely.geometry import Point
+    gs = _district_geoms()
+    if gs:
+        pt = Point(lon, lat)
+        for n, g in gs.items():
+            if g.contains(pt):
+                return n
+        n, g = min(gs.items(), key=lambda kv: kv[1].distance(pt))
+        if g.distance(pt) < 0.004:
+            return n
     d = min(DISTRICTS, key=lambda d: (DISTRICTS[d][0] - lon) ** 2 + (DISTRICTS[d][1] - lat) ** 2)
     return d if (DISTRICTS[d][0] - lon) ** 2 + (DISTRICTS[d][1] - lat) ** 2 < 0.03 ** 2 else "Bölge"
 
@@ -46,7 +85,12 @@ def polygons():
                 continue              # veri alani disinda kalan mahalleler analiz edilmez
             g = g0
             c = g.representative_point()
-            out.append((f["properties"]["name"].replace(" Mahallesi", ""), district_of(c.x, c.y), g))
+            dn = district_of(c.x, c.y)
+            if not _DIST and _district_geoms():   # varsayilan alanda yalniz tamamen icindeki ilceler
+                dg = _district_geoms().get(dn)
+                if dg is None or not dg.within(bb.buffer(0.004)):
+                    continue
+            out.append((f["properties"]["name"].replace(" Mahallesi", ""), dn, g))
         if len(out) >= 5:
             return out, "OSM"
     out = []
